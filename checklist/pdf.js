@@ -1,3 +1,5 @@
+import { withPhotoImage } from './photos.js';
+
 const WIDTH = 1240;
 const HEIGHT = 1754;
 const MARGIN = 76;
@@ -59,7 +61,7 @@ function imagePdf(images) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-export async function createPdf({ title, description, metadata, summary, items }) {
+export async function createPdf({ title, description, metadata, summary, items }, files) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -114,22 +116,55 @@ export async function createPdf({ title, description, metadata, summary, items }
     }
     y += gap;
   }
+  async function ensureRoom(height) {
+    if (y + height <= HEIGHT - MARGIN) return false;
+    await finishPage();
+    startPage();
+    return true;
+  }
+  async function photoRows(item) {
+    const photos = item.photos ?? [];
+    if (!photos.length) return;
+    const left = MARGIN + 46;
+    const gap = 16;
+    const columns = photos.length === 1 ? 1 : 2;
+    const width = (WIDTH - MARGIN - left - gap * (columns - 1)) / columns;
+    const height = columns === 1 ? 500 : 350;
+    const letters = Array.from(item.text);
+    const itemName = letters.length > 30 ? letters.slice(0, 30).join('') + '…' : item.text;
+    for (let index = 0; index < photos.length; index += columns) {
+      if (await ensureRoom(height + 30)) {
+        await textBlock(itemName + '（写真）', { size: 25, bold: true, indent: 46 });
+      }
+      await Promise.all(photos.slice(index, index + columns).map((id, column) => withPhotoImage(files.get(id), image => {
+        const x = left + column * (width + gap);
+        const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+        const w = image.naturalWidth * scale;
+        const h = image.naturalHeight * scale;
+        ctx.fillStyle = '#f2f5f9';
+        ctx.fillRect(x, y, width, height);
+        ctx.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
+      })));
+      y += height + gap;
+    }
+    y += 9;
+  }
   try {
     startPage();
+    await textBlock('作業報告書', { size: 25, bold: true });
     await textBlock(title, { size: 46, bold: true, gap: 18 });
     for (const line of metadata) await textBlock(line, { size: 25, gap: 4 });
     if (description) await textBlock(description, { size: 27 });
     await textBlock(summary, { bold: true, gap: 24 });
     for (const item of items) {
       if (item.section) {
-        if (y + 106 > HEIGHT - MARGIN) {
-          await finishPage();
-          startPage();
-        }
+        await ensureRoom(106);
         await textBlock(item.text, { size: 34, bold: true });
       } else {
+        await ensureRoom(54);
         await textBlock(item.text, { indent: 46, checked: item.done, gap: item.note ? 3 : 12 });
         if (item.note) await textBlock('備考：' + item.note, { size: 25, indent: 46, gap: 15 });
+        await photoRows(item);
       }
     }
     await finishPage();

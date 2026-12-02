@@ -120,8 +120,8 @@ async function checkLayout(page) {
     assert(await page.locator('.filter .check-caption').evaluate(label => label.getBoundingClientRect().height <= 24),
       'The incomplete filter label fits on one line');
 
-    const pdf = await download(page, button('PDFを保存'));
-    assert.equal(pdf.suggestedFilename(), label + '.pdf');
+    const pdf = await download(page, button('報告書PDFを作成'));
+    assert.equal(pdf.suggestedFilename(), label + '_報告書.pdf');
     const pdfBytes = fs.readFileSync(await pdf.path());
     const pdfStructure = pdfBytes.toString('latin1');
     assert(pdfStructure.startsWith('%PDF-'), 'PDF download is an actual document');

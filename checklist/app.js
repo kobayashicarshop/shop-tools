@@ -1,12 +1,18 @@
 import {
-  CHECKLIST_KEY, exportChecklists, readLists, validateChecklistBackup, writeLists
-} from './store.js';
-import { createPdf } from './pdf.js';
+  CHECKLIST_KEY, exportChecklists, readAttachedPhotos, readLists, releasePhotos, replaceChecklists,
+  tidyPhotos, validateChecklistBackup, writeLists
+} from './store.js?v=13';
+import { createPdf } from './pdf.js?v=13';
+import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 
 const $ = id => document.getElementById(id);
 const app = $('app');
 const pending = new Map();
 const undoActions = [];
+const photoUrls = new Map();
+let printUrls = new Map();
+let preparedPrint = false;
+let photoWrite;
 let lists = [];
 let tab = 'record';
 let query = '';
@@ -106,19 +112,24 @@ function displayUndo() {
   if (action) $('undo-message').textContent = action.message;
 }
 
-function offerUndo(message, restore) {
-  const action = { message, restore };
+function expireUndo(action) {
+  const index = undoActions.indexOf(action);
+  if (index < 0) return;
+  undoActions.splice(index, 1);
+  action.expire?.();
+  displayUndo();
+}
+
+function offerUndo(message, restore, expire) {
+  const action = { message, restore, expire, expiresAt: Date.now() + 10000 };
   undoActions.push(action);
   displayUndo();
-  setTimeout(() => {
-    const index = undoActions.indexOf(action);
-    if (index >= 0) undoActions.splice(index, 1);
-    displayUndo();
-  }, 10000);
+  setTimeout(() => expireUndo(action), 10000);
 }
 
 $('undo-button').onclick = () => {
   const action = undoActions.at(-1);
+  if (action && Date.now() >= action.expiresAt) { expireUndo(action); return; }
   if (!action || !action.restore()) return;
   undoActions.pop();
   displayUndo();
@@ -192,11 +203,12 @@ function flushFields() {
 }
 
 $('retry').onclick = flushFields;
-window.__toolBeforeLeave = () => {
+window.__toolBeforeLeave = async () => {
+  if (photoWrite) await photoWrite;
   if (pending.size && !flushFields()) throw new Error('チェックリストの保存に失敗しました');
 };
 window.addEventListener('beforeunload', event => {
-  if (pending.size) {
+  if (pending.size || photoWrite) {
     event.preventDefault();
     event.returnValue = '';
   }
@@ -229,6 +241,8 @@ function render() {
   view = selected && !loadFailed ? (location.hash.startsWith('#edit/') || selected.template ? 'edit' : 'record') : 'list';
   if (view !== 'list') tab = selected.template ? 'template' : 'record';
   refreshList = undefined;
+  if ($('photo-dialog').open) $('photo-dialog').close();
+  clearPhotoUrls(photoUrls);
   app.replaceChildren();
   $('backup').hidden = view !== 'list';
   if (view === 'edit') renderEditor(selected);
@@ -258,7 +272,7 @@ function titleOf(list) {
 }
 
 function itemsOf(list) {
-  return list.items.filter(item => item.text.trim() || (!item.section && item.note.trim()));
+  return list.items.filter(item => item.text.trim() || (!item.section && (item.note.trim() || item.photos?.length)));
 }
 
 function itemText(item) {
@@ -323,6 +337,7 @@ function copyList(id, kind) {
       copy.date = copy.template ? '' : today();
       copy.items.forEach(item => {
         item.done = false;
+        delete item.photos;
         if (copy.template) item.note = '';
       });
     }
@@ -349,7 +364,7 @@ function deleteList(id) {
     }).ok;
     if (restored) refreshList?.();
     return restored;
-  });
+  }, () => releasePhotos(removed.items.flatMap(item => item.photos ?? [])));
 }
 
 function searchValue(text) {
@@ -513,7 +528,7 @@ function renderEditor(initial) {
         else render();
       }
       return restored;
-    });
+    }, () => releasePhotos(result.item.photos));
   }
 
   const add = container('div', 'row', button('＋ 項目', () => addOne(false)), button('＋ 見出し', () => addOne(true)));
@@ -522,6 +537,149 @@ function renderEditor(initial) {
   app.append(actions, top, container('section', 'card', node('h2', '項目'), entries, add, bulkPanel));
   drawItems();
 }
+
+function clearPhotoUrls(urls) {
+  for (const url of urls.values()) URL.revokeObjectURL(url);
+  urls.clear();
+}
+
+function photoPanel(listId, initial) {
+  const itemId = initial.id;
+  const title = itemText(initial);
+  const gallery = node('div', undefined, 'photo-grid');
+  const status = node('span', undefined, 'hint');
+  status.setAttribute('role', 'status');
+  const controls = container('div', 'row photo-actions', picker('写真を追加'), picker('カメラで撮る', true), status);
+  const panel = container('div', 'photo-panel', controls, gallery);
+  let renderVersion = 0;
+
+  function picker(label, camera = false) {
+    const upload = input('', 'file');
+    upload.accept = 'image/*';
+    upload.multiple = !camera;
+    upload.dataset.task = '';
+    if (camera) upload.setAttribute('capture', 'environment');
+    upload.setAttribute('aria-label', title + ' の' + label);
+    upload.addEventListener('change', async () => {
+      const files = [...upload.files];
+      upload.value = '';
+      if (!files.length || busy) return;
+      const task = runTask(() => attach(files));
+      photoWrite = task;
+      try { await task; } finally { if (photoWrite === task) photoWrite = undefined; }
+    });
+    return container('label', camera ? 'file camera-picker' : 'file', node('span', label), upload);
+  }
+
+  function latestIds() {
+    return lists.find(list => list.id === listId)?.items.find(item => item.id === itemId)?.photos ?? [];
+  }
+
+  async function attach(files) {
+    const photos = [];
+    let skipped = 0;
+    try {
+      for (const [index, file] of files.entries()) {
+        status.textContent = '写真を読み込み中 ' + (index + 1) + ' / ' + files.length;
+        try { photos.push(await encodePhoto(file)); } catch { skipped++; }
+      }
+      if (!photos.length) throw new Error('写真を読み込めません。JPEGやPNGに変換してお試しください。');
+      const ids = await putPhotoFiles(photos);
+      const saved = updateList(listId, list => {
+        const item = getById(list.items, itemId);
+        item.photos = [...(item.photos ?? []), ...ids];
+      }).ok;
+      if (!saved) { releasePhotos(ids); return; }
+      void draw(latestIds());
+      const message = '写真を' + ids.length + '枚保存しました';
+      notify(skipped ? message + '。' + skipped + '枚を読み込めませんでした。' : message);
+    } finally {
+      const count = latestIds().length;
+      status.textContent = count ? '写真 ' + count + '枚' : '';
+    }
+  }
+
+  function openPhoto(id, url, index) {
+    const dialog = $('photo-dialog');
+    const picture = $('photo-full');
+    $('photo-title').textContent = title + 'の写真 ' + (index + 1);
+    picture.hidden = !url;
+    $('photo-missing').hidden = Boolean(url);
+    if (url) {
+      picture.src = url;
+      picture.alt = title + 'の添付写真 ' + (index + 1);
+    } else {
+      picture.removeAttribute('src');
+    }
+    $('photo-remove').onclick = () => {
+      dialog.close();
+      const removed = updateList(listId, list => {
+        const item = getById(list.items, itemId);
+        const ids = item.photos ?? [];
+        const position = ids.indexOf(id);
+        if (position < 0) throw new Error('写真が見つかりません。');
+        item.photos = ids.filter(photoId => photoId !== id);
+        return position;
+      });
+      if (!removed.ok) return;
+      void draw(latestIds());
+      offerUndo('写真を削除しました', () => {
+        const restored = updateList(listId, list => {
+          const item = getById(list.items, itemId);
+          const ids = item.photos ?? [];
+          if (!ids.includes(id)) ids.splice(removed.result, 0, id);
+          item.photos = ids;
+        }).ok;
+        if (restored && panel.isConnected) void draw(latestIds());
+        return restored;
+      }, () => {
+        if (!selectedList()?.items.some(item => item.photos?.includes(id))) {
+          const objectUrl = photoUrls.get(id);
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          photoUrls.delete(id);
+        }
+        releasePhotos([id]);
+      });
+    };
+    dialog.showModal();
+  }
+
+  async function draw(ids) {
+    const version = ++renderVersion;
+    status.textContent = ids.length ? '写真 ' + ids.length + '枚' : '';
+    if (!ids.length) { gallery.replaceChildren(); return; }
+    let files;
+    try {
+      files = await readPhotoFiles(ids.filter(id => !photoUrls.has(id)));
+    } catch {
+      files = new Map();
+    }
+    if (version !== renderVersion || !panel.isConnected) return;
+    gallery.replaceChildren();
+    ids.forEach((id, index) => {
+      if (!photoUrls.has(id) && files.has(id)) photoUrls.set(id, URL.createObjectURL(files.get(id)));
+      const url = photoUrls.get(id);
+      const thumb = button(url ? '' : '読み込み不可', () => openPhoto(id, url, index), 'photo-thumb');
+      thumb.setAttribute('aria-label', '写真' + (index + 1) + 'を拡大');
+      if (url) {
+        const image = node('img');
+        image.alt = '';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.src = url;
+        thumb.append(image);
+      }
+      gallery.append(thumb);
+    });
+  }
+
+  void draw(initial.photos ?? []);
+  return panel;
+}
+
+$('photo-dialog').addEventListener('close', () => {
+  if (!$('photo-dialog').open) $('photo-full').removeAttribute('src');
+});
 
 function renderRecord(initial) {
   const id = initial.id;
@@ -549,7 +707,7 @@ function renderRecord(initial) {
     const note = area(item.note, 1, '備考（任意）');
     note.setAttribute('aria-label', text + ' の備考');
     bindField(note, id, 'note', item.id);
-    const entry = container('div', 'record-item', label, note);
+    const entry = container('div', 'record-item', label, note, photoPanel(id, item));
     entries.set(item.id, { entry, control, caption });
     group.ids.push(item.id);
     group.element.append(entry);
@@ -607,11 +765,12 @@ function renderRecord(initial) {
     container('section', 'card', heading(titleOf(initial)),
       ...(initial.description ? [node('p', initial.description, 'description')] : []), recordFields(initial), meter.element),
     container('section', 'card', container('div', 'row checklist-controls', filter, reset), sections, empty),
-    container('div', 'row output-actions',
-      taskButton('PDFを保存', 'PDFを作成中…', exportPdf, 'primary'),
-      taskButton('印刷', '印刷', () => { if (preparePrint()) window.print(); }),
-      taskButton('テキストをコピー', 'コピー中…', copyText),
-      button('テンプレートに保存', () => copyList(id, 'template'))));
+    container('section', 'card report-actions', node('h2', '作業報告書'),
+      container('div', 'row output-actions',
+        taskButton('報告書PDFを作成', 'PDFを作成中…', exportPdf, 'primary'),
+        taskButton('印刷', '印刷', printReport),
+        taskButton('テキストをコピー', 'コピー中…', copyText),
+        button('テンプレートに保存', () => copyList(id, 'template')))));
   updateChecks();
 }
 
@@ -631,36 +790,73 @@ function documentData() {
   };
 }
 
-function preparePrint() {
+function clearPrint() {
+  preparedPrint = false;
+  clearPhotoUrls(printUrls);
+  $('print').replaceChildren();
+  document.body.classList.remove('print-record');
+}
+
+function fillPrint({ title, description, metadata, summary, items }, urls) {
   const output = $('print');
   output.replaceChildren();
-  document.body.classList.remove('print-record');
-  if (view !== 'record' || !flushFields()) return false;
-  try {
-    const { title, description, metadata, summary, items } = documentData();
-    output.append(node('h1', title));
-    metadata.forEach(line => output.append(node('p', line)));
-    if (description) output.append(node('p', description));
-    output.append(node('p', summary, 'print-summary'));
-    for (const item of items) {
-      if (item.section) {
-        output.append(node('h2', item.text));
-      } else {
-        const entry = container('div', 'print-item',
-          node('p', item.text, 'print-item-text'), node('span', item.done ? '✓' : '', 'print-check'));
-        if (item.note) entry.append(node('p', '備考：' + item.note, 'print-note'));
-        output.append(entry);
-      }
+  output.append(node('p', '作業報告書', 'print-report-label'), node('h1', title));
+  metadata.forEach(line => output.append(node('p', line)));
+  if (description) output.append(node('p', description));
+  output.append(node('p', summary, 'print-summary'));
+  for (const item of items) {
+    if (item.section) {
+      output.append(node('h2', item.text));
+      continue;
     }
-    document.body.classList.add('print-record');
-    return true;
+    const entry = container('div', 'print-item',
+      node('p', item.text, 'print-item-text'), node('span', item.done ? '✓' : '', 'print-check'));
+    if (item.note) entry.append(node('p', '備考：' + item.note, 'print-note'));
+    output.append(entry);
+    const photoIds = item.photos ?? [];
+    const columns = photoIds.length === 1 ? 1 : 2;
+    for (let index = 0; index < photoIds.length; index += columns) {
+      const row = node('div', undefined, 'print-photos');
+      row.dataset.columns = columns;
+      for (const id of photoIds.slice(index, index + columns)) {
+        if (urls.has(id)) {
+          const image = node('img');
+          image.alt = item.text + 'の添付写真';
+          image.src = urls.get(id);
+          row.append(image);
+        } else {
+          row.append(node('p', '読み込めなかった写真'));
+        }
+      }
+      output.append(row);
+    }
+  }
+  document.body.classList.add('print-record');
+}
+
+async function printReport() {
+  clearPrint();
+  const data = documentData();
+  const files = await readAttachedPhotos(data.items);
+  printUrls = new Map([...files].map(([id, blob]) => [id, URL.createObjectURL(blob)]));
+  try {
+    fillPrint(data, printUrls);
+    await Promise.all([...$('print').querySelectorAll('img')].map(image => image.decode()));
+    preparedPrint = true;
+    window.print();
   } catch (error) {
-    showError(error.message);
-    return false;
+    clearPrint();
+    throw error;
   }
 }
 
-window.addEventListener('beforeprint', preparePrint);
+window.addEventListener('beforeprint', () => {
+  if (preparedPrint) return;
+  clearPrint();
+  if (view !== 'record' || !flushFields()) return;
+  try { fillPrint(documentData(), photoUrls); } catch (error) { showError(error.message); }
+});
+window.addEventListener('afterprint', clearPrint);
 
 function syncBusy() {
   document.querySelectorAll('[data-task]').forEach(control => { control.disabled = busy; });
@@ -678,7 +874,9 @@ async function runTask(action, control, workingLabel) {
   try {
     await action();
   } catch (error) {
-    showError(error.message || '処理を完了できませんでした。');
+    showError(error.name === 'QuotaExceededError'
+      ? '端末の空き容量が足りないため、保存できませんでした。'
+      : error.message || '処理を完了できませんでした。');
   } finally {
     busy = false;
     syncBusy();
@@ -709,9 +907,9 @@ function download(blob, name) {
 async function exportPdf() {
   const data = documentData();
   const title = data.title.replace(/[\x00-\x1f\\/:*?"<>|]+/g, '_').slice(0, 80);
-  const pdf = await createPdf(data);
-  download(pdf, title + '.pdf');
-  notify('PDFを作成しました');
+  const pdf = await createPdf(data, await readAttachedPhotos(data.items));
+  download(pdf, title + '_報告書.pdf');
+  notify('報告書PDFを作成しました');
 }
 
 async function copyText() {
@@ -719,7 +917,8 @@ async function copyText() {
   const text = [
     title, ...metadata, description, summary,
     ...items.flatMap(item => item.section ? ['【' + item.text + '】']
-      : [(item.done ? '☑ ' : '☐ ') + item.text, item.note && '備考：' + item.note])
+      : [(item.done ? '☑ ' : '☐ ') + item.text, item.note && '備考：' + item.note,
+        item.photos?.length && '写真：' + item.photos.length + '枚'])
   ].filter(Boolean).join('\n');
   try {
     await navigator.clipboard.writeText(text);
@@ -732,8 +931,8 @@ async function copyText() {
   }
 }
 
-$('export').onclick = () => runTask(() => {
-  const payload = { type: 'worktools_checklists', ...exportChecklists() };
+$('export').onclick = () => runTask(async () => {
+  const payload = { type: 'worktools_checklists', ...await exportChecklists() };
   download(new Blob([JSON.stringify(payload)], { type: 'application/json' }), 'checklists_' + today() + '.json');
   notify('バックアップを書き出しました');
 });
@@ -744,16 +943,16 @@ $('import').onchange = async event => {
   if (!file) return;
   try {
     await runTask(async () => {
-      if (file.size > 20 * 1024 * 1024) throw new Error('20MB以下のファイルを選んでください。');
       const backup = JSON.parse(await file.text());
       if (backup?.type !== 'worktools_checklists') throw new Error('チェックリスト専用のバックアップファイルを選んでください。');
       const restored = validateChecklistBackup(backup);
-      if (!confirm('現在の実施記録とテンプレートを、バックアップ（' + restored.length + '件）で置き換えますか？')) return;
-      writeLists(restored);
-      lists = restored;
+      if (!confirm('現在の実施記録・テンプレート・添付写真を、バックアップ（' + restored.lists.length + '件）で置き換えますか？')) return;
+      const replacement = await replaceChecklists(restored);
+      replacement.complete();
+      lists = replacement.lists;
       loadFailed = false;
       $('error').hidden = true;
-      undoActions.length = 0;
+      for (const action of [...undoActions]) expireUndo(action);
       displayUndo();
       open('list', undefined, true);
       notify('復元しました');
@@ -765,3 +964,4 @@ $('import').onchange = async event => {
 
 loadLists();
 render();
+tidyPhotos();

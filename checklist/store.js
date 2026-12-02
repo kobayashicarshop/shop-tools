@@ -1,6 +1,13 @@
+import { putPhotoFiles, readPhotoFiles, removeUnusedPhotoFiles, sweepPhotoFiles } from './photos.js';
+
 export const CHECKLIST_KEY = 'worktools_checklists_v1';
-const BACKUP_VERSION = 1;
 const MAX_ENTRIES = 2000;
+const PHOTO_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+function validPhotoIds(ids) {
+  return Array.isArray(ids) && ids.every(id => typeof id === 'string' && PHOTO_ID.test(id)) &&
+    new Set(ids).size === ids.length;
+}
 
 export function validateLists(lists) {
   if (!Array.isArray(lists) || lists.length > MAX_ENTRIES) {
@@ -18,7 +25,8 @@ export function validateLists(lists) {
     for (const item of list.items) {
       if (!item || typeof item.id !== 'string' || !item.id || itemIds.has(item.id) ||
           typeof item.text !== 'string' || typeof item.note !== 'string' ||
-          typeof item.done !== 'boolean' || typeof item.section !== 'boolean') {
+          typeof item.done !== 'boolean' || typeof item.section !== 'boolean' ||
+          (item.photos !== undefined && !validPhotoIds(item.photos))) {
         throw new Error('チェック項目の形式が不正です。');
       }
       itemIds.add(item.id);
@@ -35,13 +43,119 @@ export function writeLists(lists) {
   localStorage.setItem(CHECKLIST_KEY, JSON.stringify(validateLists(lists)));
 }
 
-export function exportChecklists() {
-  return { version: BACKUP_VERSION, lists: readLists() };
+function referencedPhotos(lists) {
+  const refs = new Set();
+  for (const { items } of lists) {
+    for (const item of items) {
+      for (const id of item.photos ?? []) refs.add(id);
+    }
+  }
+  return refs;
+}
+
+const currentRefs = () => referencedPhotos(readLists());
+
+export function releasePhotos(ids = []) {
+  // Photo IDs are immutable and may be held by a duplicated record.
+  void removeUnusedPhotoFiles(ids, currentRefs).catch(() => {});
+}
+
+export function tidyPhotos() {
+  void sweepPhotoFiles(currentRefs).catch(() => {});
+}
+
+function base64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function readAttachedPhotos(items) {
+  const ids = [...new Set(items.flatMap(item => item.photos ?? []))];
+  const files = await readPhotoFiles(ids);
+  if (files.size !== ids.length) throw new Error('一部の写真を読み込めませんでした。写真の状態を確認してください。');
+  return files;
+}
+
+export async function exportChecklists() {
+  const lists = readLists();
+  const ids = [...referencedPhotos(lists)];
+  if (!ids.length) return { version: 1, lists };
+  const blobs = await readPhotoFiles(ids);
+  const photos = [];
+  for (const id of ids) {
+    const blob = blobs.get(id);
+    if (!blob) throw new Error('保存された写真の一部を読み込めません。');
+    photos.push({ id, jpeg: await base64(blob) });
+  }
+  return { version: 2, lists, photos };
+}
+
+function photoFromBackup(jpeg) {
+  if (typeof jpeg !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(jpeg) || jpeg.length % 4 !== 0) {
+    throw new Error('写真のバックアップ形式が不正です。');
+  }
+  const raw = atob(jpeg);
+  if (!raw.startsWith('\xff\xd8\xff') || !raw.endsWith('\xff\xd9')) {
+    throw new Error('写真のバックアップ形式が不正です。');
+  }
+  const bytes = Uint8Array.from(raw, ch => ch.charCodeAt(0));
+  return new Blob([bytes], { type: 'image/jpeg' });
 }
 
 export function validateChecklistBackup(backup) {
-  if (backup?.version !== BACKUP_VERSION) {
+  if (backup?.version !== 1 && backup?.version !== 2) {
     throw new Error('対応するチェックリストのバックアップ形式ではありません。');
   }
-  return validateLists(backup.lists);
+  const lists = validateLists(backup.lists);
+  const remaining = referencedPhotos(lists);
+  const photos = new Map();
+  if (backup.version === 2) {
+    if (!Array.isArray(backup.photos)) throw new Error('写真のバックアップ形式が不正です。');
+    for (const photo of backup.photos) {
+      if (!photo || !remaining.delete(photo.id)) throw new Error('写真とチェック項目の対応が不正です。');
+      photos.set(photo.id, photoFromBackup(photo.jpeg));
+    }
+  }
+  if (remaining.size) throw new Error('バックアップに必要な写真が入っていません。');
+  return { lists, photos };
+}
+
+// Save new files under fresh IDs before changing the visible records. Old files
+// stay available until every part of a combined restore has succeeded.
+export async function replaceChecklists({ lists, photos }) {
+  const ids = await putPhotoFiles([...photos.values()]);
+  const mapping = new Map([...photos.keys()].map((id, index) => [id, ids[index]]));
+  const restored = lists.map(list => ({
+    ...list,
+    items: list.items.map(item => item.photos ? { ...item, photos: item.photos.map(id => mapping.get(id)) } : item)
+  }));
+  let previous;
+  let written;
+  let detached = [];
+  try {
+    written = JSON.stringify(validateLists(restored));
+    previous = localStorage.getItem(CHECKLIST_KEY);
+    try { detached = [...referencedPhotos(validateLists(JSON.parse(previous ?? '[]')))]; } catch { /* damaged data can be replaced */ }
+    localStorage.setItem(CHECKLIST_KEY, written);
+  } catch (error) {
+    releasePhotos(ids);
+    throw error;
+  }
+  return {
+    lists: restored,
+    complete() {
+      releasePhotos(detached);
+    },
+    rollback() {
+      if (localStorage.getItem(CHECKLIST_KEY) !== written) return false;
+      if (previous === null) localStorage.removeItem(CHECKLIST_KEY);
+      else localStorage.setItem(CHECKLIST_KEY, previous);
+      releasePhotos(ids);
+      return true;
+    }
+  };
 }

@@ -15,7 +15,7 @@ const publicFiles = [
   'merchant-calculator/index.html', 'merchant-calculator/style.css',
   'merchant-calculator/app.js', 'merchant-calculator/manifest.webmanifest',
   'before-after-tsukurukun/index.html', 'settings/index.html',
-  'checklist/index.html', 'checklist/app.js', 'checklist/store.js', 'checklist/pdf.js', 'checklist/style.css',
+  'checklist/index.html', 'checklist/app.js', 'checklist/store.js', 'checklist/photos.js', 'checklist/pdf.js', 'checklist/style.css',
   'inventory/index.html', 'inventory/app.js', 'inventory/style.css',
   'inventory/store.js', 'inventory/scanner.js',
   'inventory/vendor/zxing-browser-0.2.1.min.js', 'inventory/vendor/zxing-library-0.23.0.min.js',

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#285fbb">
   <title>チェックリスト | 仕事の便利ツール</title>
   <link rel="manifest" href="../manifest.webmanifest">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=13">
 </head>
 <body>
   <main id="screen">
@@ -22,7 +22,7 @@
         <button type="button" id="export" data-task>書き出す</button>
         <label class="file">復元する<input id="import" type="file" accept=".json,application/json" data-task></label>
       </div>
-      <p class="hint">実施記録とテンプレートを、チェックリスト専用のJSONに保存できます。</p>
+      <p class="hint">実施記録・テンプレート・添付写真を、チェックリスト専用のJSONに保存できます。</p>
     </section>
   </main>
   <div class="notices">
@@ -38,8 +38,17 @@
     <label class="field">チェックリストの内容<textarea id="copy-text" rows="8" readonly></textarea></label>
     <form method="dialog"><button type="submit">閉じる</button></form>
   </dialog>
+  <dialog id="photo-dialog" aria-labelledby="photo-title">
+    <h2 id="photo-title">写真</h2>
+    <img id="photo-full" alt="">
+    <p id="photo-missing" class="hint" hidden>この写真を読み込めませんでした。</p>
+    <form method="dialog" class="row photo-dialog-actions">
+      <button type="button" id="photo-remove" class="danger">写真を削除</button>
+      <button type="submit">閉じる</button>
+    </form>
+  </dialog>
   <main id="print" aria-hidden="true"></main>
   <script src="../shared/shell.js"></script>
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=13"></script>
 </body>
 </html>

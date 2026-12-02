@@ -15,7 +15,7 @@ const coreMatch = workerSource.match(/const CORE=\[([\s\S]*?)\];/);
 assert(coreMatch, 'Worker must declare its static CORE assets');
 const core = [...coreMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
 assert(core.includes('./inventory/store.js') && core.includes('./settings/'));
-for (const asset of ['./checklist/', './checklist/app.js', './checklist/store.js', './checklist/pdf.js', './checklist/style.css']) {
+for (const asset of ['./checklist/', './checklist/app.js?v=13', './checklist/store.js?v=13', './checklist/photos.js', './checklist/pdf.js?v=13', './checklist/style.css?v=13']) {
   assert(core.includes(asset), 'Precache must include ' + asset);
 }
 assert(!/\bskipWaiting\s*\(/.test(workerSource), 'Test must exercise the normal waiting-worker lifecycle');
@@ -55,11 +55,20 @@ async function serve(prefix, cacheStem) {
 }
 
 async function cachedCore(page, name, base) {
-  await page.waitForFunction(async ({ name, base, core }) => {
-    if (!(await caches.keys()).includes(name)) return false;
-    const cache = await caches.open(name);
-    return (await Promise.all(core.map(relative => cache.match(new URL(relative, base).href)))).every(Boolean);
+  const missing = await page.evaluate(async ({ name, base, core }) => {
+    const deadline = Date.now() + 20000;
+    let remaining = core;
+    while (remaining.length && Date.now() < deadline) {
+      if ((await caches.keys()).includes(name)) {
+        const cache = await caches.open(name);
+        const entries = await Promise.all(core.map(relative => cache.match(new URL(relative, base).href)));
+        remaining = core.filter((_, index) => !entries[index]);
+      }
+      if (remaining.length) await new Promise(resolve => setTimeout(resolve, 60));
+    }
+    return remaining;
   }, { name, base, core });
+  assert.deepEqual(missing, [], 'All required assets are available in the offline cache');
 }
 
 async function snapshot(page, base) {
@@ -140,11 +149,14 @@ async function offlineChecklist(page, base) {
   await page.getByRole('button', { name: '実施記録を開く' }).click();
   await page.getByRole('checkbox', { name: '動作確認' }).check();
   await page.getByRole('textbox', { name: '動作確認 の備考' }).fill('記録テスト');
+  await page.getByLabel('動作確認 の写真を追加').setInputFiles(path.join(__dirname, 'barcode-fixtures/ean13.png'));
+  await page.getByRole('button', { name: '写真1を拡大' }).waitFor();
   await page.reload({ waitUntil: 'load' });
   assert(await page.getByRole('checkbox', { name: '動作確認' }).isChecked());
   assert.equal(await page.getByRole('textbox', { name: '動作確認 の備考' }).inputValue(), '記録テスト');
+  await page.getByRole('button', { name: '写真1を拡大' }).waitFor();
   const pdf = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'PDFを保存' }).click();
+  await page.getByRole('button', { name: '報告書PDFを作成' }).click();
   assert.equal(await (await pdf).failure(), null);
 }
 
@@ -204,6 +216,7 @@ async function offlineChecklist(page, base) {
         const allBeforeUpdate = await backup(page, server.base);
         assert.deepEqual(allBeforeUpdate.inventory, beforeUpdate);
         assert.equal(allBeforeUpdate.checklists.lists[0].items[0].note, '記録テスト');
+        assert.equal(allBeforeUpdate.checklists.photos.length, 1);
         assert.deepEqual(allBeforeUpdate.calculator.rating, [1, 2, 3, 4, 5]);
         assert(allBeforeUpdate.photoDraft.pairs[0].photo.startsWith('data:image/png;base64,'));
 

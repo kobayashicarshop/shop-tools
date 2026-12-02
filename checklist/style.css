@@ -168,6 +168,28 @@ input[type="date"] {
 .record-item { padding: 5px 0 11px; }
 .record-item:not(:last-child) { border-bottom: 1px solid #e4eaf2; }
 .record-item textarea { margin-top: 2px; }
+.photo-actions { margin-top: 8px; }
+.photo-actions .hint { margin-inline-start: 2px; }
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 100px), 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+.photo-grid:empty { display: none; }
+.photo-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  background: #edf2f9;
+  font-size: 12px;
+}
+.photo-thumb img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; }
+#photo-dialog { width: min(720px, calc(100% - 28px)); }
+#photo-full { display: block; width: 100%; max-height: 65vh; object-fit: contain; background: #edf2f9; border-radius: 9px; }
+.photo-dialog-actions { justify-content: space-between; margin-top: 12px; }
 .progress-group { margin-top: 5px; }
 .progress-text { margin-bottom: 6px; font-variant-numeric: tabular-nums; }
 .progress { height: 8px; border-radius: 8px; overflow: hidden; background: #e1eaf5; }
@@ -240,6 +262,11 @@ dialog::backdrop { background: #19314d66; }
 }
 @media (max-width: 480px) {
   .output-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-actions .output-actions > :first-child, .report-actions .output-actions > :last-child { grid-column: 1 / -1; }
+  .report-actions button { padding-inline: 8px; }
+}
+@media (pointer: fine) {
+  .file.camera-picker { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   button, .file, .mark, .mark::before, .progress-bar { transition: none; }
@@ -255,9 +282,19 @@ dialog::backdrop { background: #19314d66; }
   #print h1 { font-size: 20pt; }
   #print h2 { margin: 12pt 0 7pt; font-size: 13pt; break-after: avoid; }
   #print p { white-space: pre-wrap; }
+  .print-report-label { font-size: 10pt; font-weight: 700; }
   .print-summary { font-weight: 700; margin-top: 12pt; }
   .print-item { position: relative; padding-left: 18pt; margin-bottom: 7pt; break-inside: avoid; }
   .print-item p { margin: 0; }
   .print-check { position: absolute; left: 0; top: .22em; width: 1em; height: 1em; border: 1px solid; text-align: center; line-height: 1; }
   .print-note { font-size: 10pt; }
+  .print-photos {
+    display: flex;
+    gap: 8pt;
+    padding-left: 18pt;
+    margin: 4pt 0 9pt;
+    break-inside: avoid;
+  }
+  .print-photos img { width: calc((100% - 8pt) / 2); height: 42mm; object-fit: contain; background: #edf2f9; }
+  .print-photos[data-columns="1"] img { width: 100%; height: 65mm; }
 }
