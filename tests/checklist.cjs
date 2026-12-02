@@ -1,0 +1,266 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium, webkit, devices } = require('playwright');
+
+const base = (process.env.TEST_BASE_URL || 'http://127.0.0.1:8765').replace(/\/$/, '');
+const safari = process.env.TEST_BROWSER === 'webkit';
+const desktop = process.env.TEST_DESKTOP === '1';
+const mobile = safari ? devices['iPhone 13'] : devices['Pixel 7'];
+const device = desktop ? { viewport: { width: 1440, height: 900 } } : {
+  ...mobile, viewport: safari ? mobile.viewport : { width: 320, height: 700 }
+};
+const key = 'worktools_checklists_v1';
+const outputDir = process.env.TEST_OUTPUT_DIR;
+
+async function download(page, control) {
+  const pending = page.waitForEvent('download');
+  await control.click();
+  const file = await pending;
+  assert.equal(await file.failure(), null);
+  return file;
+}
+
+async function confirmAction(page, action, answer = true) {
+  const pending = page.waitForEvent('dialog');
+  const running = action();
+  const dialog = await pending;
+  if (answer) await dialog.accept();
+  else await dialog.dismiss();
+  await running;
+  return dialog.message();
+}
+
+async function restore(page, data, confirmed = true) {
+  return confirmAction(page, () => page.locator('#import').setInputFiles({
+    name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data))
+  }), confirmed);
+}
+
+function saved(page) {
+  return page.evaluate(key => JSON.parse(localStorage.getItem(key)), key);
+}
+
+async function checkLayout(page) {
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    'The screen fits without horizontal scrolling');
+  assert(await page.locator('.tool-nav a').evaluateAll(links => links.every(link => link.getBoundingClientRect().width >= 44)),
+    'Bottom navigation has touch targets of at least 44px');
+}
+
+(async () => {
+  const browser = await (safari ? webkit : chromium).launch({ headless: true });
+  const context = await browser.newContext({ ...device, acceptDownloads: true, locale: 'ja-JP' });
+  if (!safari) await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
+  else await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('Copy unavailable')) } });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  const requests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    if (/^https?:/.test(request.url()) && (new URL(request.url()).origin !== new URL(base).origin || request.method() !== 'GET')) {
+      requests.push(request.url());
+    }
+  });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const text = name => page.getByRole('textbox', { name, exact: true });
+  const check = name => page.getByRole('checkbox', { name, exact: true });
+  const card = title => page.locator('.list-cards article').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+  const undo = button('元に戻す');
+  const toast = page.locator('#toast');
+  const label = '取付後の確認';
+  const cfg = 'ドラレコ（架空車両）';
+  const entry = page.locator('.editor-entry');
+  try {
+    await page.goto(base + '/');
+    await page.getByRole('link', { name: 'チェックリスト', exact: true }).click();
+    await checkLayout(page);
+    assert.equal(await page.locator('[data-tool-link="checklist"]').getAttribute('aria-current'), 'page');
+    await button('＋ 新規作成').click();
+    await text('タイトル').fill(label);
+    await text('説明').fill('作業後に動作を確認\n記録用の説明');
+    await text('対象名').fill(cfg);
+    await page.getByLabel('実施日').fill('2026-11-30');
+    await button('＋ 見出し').click();
+    await text('セクション見出し').fill('作業後');
+    await page.locator('summary', { hasText: '複数行から一括追加' }).click();
+    await text('追加する項目').fill(' ＧＰＳの動作\n\n 写真を撮影 \n');
+    await button('入力した行を追加').click();
+    await entry.nth(2).getByRole('button', { name: '上へ移動' }).click();
+    await button('＋ 項目').click();
+    await text('項目名').last().fill('配線の固定');
+    await entry.last().getByRole('button', { name: '削除' }).click();
+    assert.equal(await text('項目名').count(), 2);
+    await undo.click();
+    assert.equal(await text('項目名').last().inputValue(), '配線の固定');
+    await page.reload();
+    assert.equal(await text('タイトル').inputValue(), label, 'Draft autosaves before closing the editor');
+    assert.equal(await page.getByLabel('実施日').inputValue(), '2026-11-30');
+    assert.deepEqual(await text('項目名').evaluateAll(inputs => inputs.map(input => input.value)),
+      ['写真を撮影', 'ＧＰＳの動作', '配線の固定']);
+    await checkLayout(page);
+
+    await button('実施記録を開く').click();
+    const gps = check('ＧＰＳの動作');
+    await gps.evaluate(control => { control.dataset.testStable = 'true'; });
+    await gps.check();
+    assert.equal(await gps.getAttribute('data-test-stable'), 'true', 'A check does not replace the control');
+    assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '33');
+    const note = text('ＧＰＳの動作 の備考');
+    const longNote = ['現場の備考を記録', ...Array.from({ length: 75 }, (_, index) => '動作確認 ' + (index + 1))].join('\n');
+    await note.fill(longNote);
+    await page.reload();
+    assert.equal(await note.inputValue(), longNote, 'Note persists without waiting for blur');
+    assert(await gps.isChecked());
+    await check('未完了のみ表示').check();
+    assert.equal(await gps.isVisible(), false);
+    await checkLayout(page);
+    assert(await page.locator('.filter .check-caption').evaluate(label => label.getBoundingClientRect().height <= 24),
+      'The incomplete filter label fits on one line');
+
+    const pdf = await download(page, button('PDFを保存'));
+    assert.equal(pdf.suggestedFilename(), label + '.pdf');
+    const pdfBytes = fs.readFileSync(await pdf.path());
+    const pdfStructure = pdfBytes.toString('latin1');
+    assert(pdfStructure.startsWith('%PDF-'), 'PDF download is an actual document');
+    assert(Number(pdfStructure.match(/\/Type \/Pages \/Count (\d+)/)?.[1]) > 1, 'Long notes paginate in the PDF');
+    if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'checklist.pdf'));
+    await page.evaluate(() => {
+      window.print = () => {
+        document.body.dataset.printCalled = 'true';
+        window.dispatchEvent(new Event('beforeprint'));
+      };
+    });
+    await button('印刷').click();
+    assert.equal(await page.locator('body').getAttribute('data-print-called'), 'true');
+    const printText = await page.locator('#print').textContent();
+    for (const value of [cfg, '2026-11-30', 'ＧＰＳの動作', '動作確認 75', '配線の固定', '1 / 3 項目完了']) {
+      assert(printText.includes(value), 'Print includes ' + value + ' while the filter is on');
+    }
+    await page.emulateMedia({ media: 'print' });
+    assert.equal(await page.locator('#print').isVisible(), true);
+    assert.equal(await page.locator('.tool-nav').isVisible(), false);
+    if (outputDir && !safari) await page.pdf({ path: path.join(outputDir, 'checklist-print.pdf'), preferCSSPageSize: true });
+    await page.emulateMedia({ media: 'screen' });
+
+    await button('テキストをコピー').click();
+    if (safari) {
+      await page.getByRole('dialog').waitFor();
+      assert((await text('チェックリストの内容').inputValue()).includes('備考：現場の備考を記録'));
+      await button('閉じる').click();
+    } else {
+      await toast.filter({ hasText: 'コピーしました' }).waitFor();
+      assert((await page.evaluate(() => navigator.clipboard.readText())).includes('☑ ＧＰＳの動作'));
+    }
+    await confirmAction(page, () => button('全チェック解除').click());
+    assert(!await gps.isChecked());
+    assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '0');
+
+    await button('テンプレートに保存').click();
+    await page.getByRole('heading', { name: 'テンプレートの編集' }).waitFor();
+    assert.equal(await text('対象名').count(), 0);
+    assert.equal(await text('備考').nth(1).inputValue(), '');
+    await text('備考').nth(1).fill('規定の確認手順');
+    await button('‹ 一覧へ').click();
+    assert.equal(await button('テンプレート').getAttribute('aria-pressed'), 'true');
+    assert.equal(await card(label).count(), 1);
+    await card(label).getByRole('button', { name: 'このテンプレートを使う' }).click();
+    assert.equal(await text('対象名').inputValue(), '');
+    assert.equal(await text('ＧＰＳの動作 の備考').inputValue(), '規定の確認手順');
+    await text('対象名').fill('再利用した記録');
+    await check('写真を撮影').check();
+    await button('‹ 一覧へ').click();
+    assert.equal(await button('実施記録').getAttribute('aria-pressed'), 'true');
+    const search = page.getByRole('searchbox', { name: 'チェックリストを検索' });
+    await search.fill('gps');
+    assert.equal(await card(label).count(), 2, 'Search matches full-width item text');
+    await search.fill(cfg);
+    assert.equal(await card(label).count(), 1);
+    await card(label).getByRole('button', { name: '複製' }).click();
+    assert.equal(await text('タイトル').inputValue(), label + '（コピー）');
+    await button('‹ 一覧へ').click();
+    const copied = card(label + '（コピー）');
+    await copied.getByRole('button', { name: '削除' }).click();
+    assert.equal(await copied.count(), 0);
+    await undo.click();
+    assert.equal(await copied.count(), 1);
+    const records = await saved(page);
+    const reusable = records.find(list => list.template);
+    assert.equal(reusable.items.find(item => item.text === '写真を撮影').done, false);
+    assert.equal(reusable.target, '');
+
+    const separate = JSON.parse(fs.readFileSync(await (await download(page, page.locator('#export'))).path(), 'utf8'));
+    assert.deepEqual(separate, { type: 'worktools_checklists', version: 1, lists: records });
+    assert((await restore(page, { ...separate, lists: [] }, false)).includes('0件'));
+    assert.deepEqual(await saved(page), records);
+    await restore(page, { ...separate, lists: [] });
+    await toast.filter({ hasText: '復元しました' }).waitFor();
+    assert.deepEqual(await saved(page), []);
+    await restore(page, separate);
+    await toast.filter({ hasText: '復元しました' }).waitFor();
+    assert.deepEqual(await saved(page), records);
+    await page.goto(base + '/settings/');
+    const unified = JSON.parse(fs.readFileSync(await (await download(page, page.locator('#export'))).path(), 'utf8'));
+    assert.equal(unified.version, 4);
+    assert.deepEqual(unified.checklists, { version: 1, lists: records });
+
+    for (const version of [1, 2, 3, 4]) {
+      const legacy = { ...unified, version };
+      delete legacy.checklists;
+      if (version < 4) delete legacy.inventory;
+      const message = await restore(page, legacy);
+      assert(message.includes('現在の実施記録とテンプレートは保持されます'));
+      await page.waitForFunction(() => document.querySelector('#status').textContent.startsWith('復元しました') && !document.querySelector('#export').disabled);
+      assert.deepEqual(await saved(page), records, 'An older backup keeps checklist data');
+    }
+    const empty = { ...unified, checklists: { version: 1, lists: [] } };
+    await restore(page, empty);
+    await page.waitForFunction(() => document.querySelector('#status').textContent.startsWith('復元しました') && !document.querySelector('#export').disabled);
+    assert.deepEqual(await saved(page), [], 'An explicit empty unified backup can replace the checklist store');
+    await restore(page, unified);
+    await page.waitForFunction(() => document.querySelector('#status').textContent.startsWith('復元しました') && !document.querySelector('#export').disabled);
+    assert.deepEqual(await saved(page), records, 'Unified restore restores records and templates');
+
+    const invalid = { ...unified, profile: { business: '書き込まれない架空設定' }, checklists: { version: 1, lists: [records[0], records[0]] } };
+    let invalidConfirmed = false;
+    const unexpectedDialog = dialog => { invalidConfirmed = true; return dialog.dismiss(); };
+    page.on('dialog', unexpectedDialog);
+    await page.locator('#import').setInputFiles({
+      name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(invalid))
+    });
+    await page.waitForFunction(() => document.querySelector('#status').textContent.startsWith('復元できませんでした'));
+    page.off('dialog', unexpectedDialog);
+    assert.equal(invalidConfirmed, false);
+    assert.deepEqual(await saved(page), records);
+    assert.equal(await page.evaluate(() => localStorage.getItem('worktools_profile_v1')), null);
+
+    await page.evaluate(() => {
+      const transaction = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (...args) {
+        const tx = transaction.apply(this, args);
+        if (this.name === 'worktools_inventory_v1' && args[1] === 'readwrite') queueMicrotask(() => tx.abort());
+        return tx;
+      };
+    });
+    await restore(page, empty);
+    await page.waitForFunction(() => document.querySelector('#status').textContent.includes('復元前に戻しました') && !document.querySelector('#export').disabled);
+    assert.deepEqual(await saved(page), records, 'Checklist data is rolled back when the inventory transaction fails');
+
+    if (outputDir) {
+      await page.goto(base + '/checklist/');
+      await card(label).first().getByRole('button', { name: '開く' }).click();
+      await page.screenshot({ path: path.join(outputDir, safari ? 'record-webkit.png' : desktop ? 'record-desktop.png' : 'record-mobile.png') });
+    }
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(base + '/checklist/');
+    await card(label).first().getByRole('button', { name: '開く' }).click();
+    assert.equal(await page.locator('.progress-bar').evaluate(bar => getComputedStyle(bar).transitionDuration), '0s');
+    assert.deepEqual(errors, []);
+    assert.deepEqual(requests, []);
+    console.log('PASS: checklist editing, autosave, search, templates, progress, copy, print, PDF and dedicated/unified backup');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });

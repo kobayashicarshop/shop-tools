@@ -12,7 +12,8 @@ const profile=fs.mkdtempSync(path.join(os.tmpdir(),'shop-inventory-test-'));
   context=await launch();const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
   page.on('request',request=>{const url=new URL(request.url());if(!['data:','blob:'].includes(url.protocol)&&(url.origin!==new URL(base).origin||request.method()!=='GET'))unexpected.push(request.url())});
   await page.goto(base+'/inventory/');await page.waitForFunction(()=>document.getElementById('productCount').textContent==='0');
-  assert.equal(await page.locator('nav.tool-nav a').count(),5);
+  assert.deepEqual(await page.locator('nav.tool-nav a').evaluateAll(links=>links.map(link=>link.dataset.toolLink)),
+   ['home','receipt','estimate','calc','photo','checklist']);
   await page.click('#newProduct');await page.fill('#productName','作業用テープ');await page.fill('#sku','TAPE-01');await page.fill('#barcode','0012345678905');await page.fill('#initialQuantity','5');
   await page.locator('#productForm summary').click();await page.fill('#reorder','2');await page.fill('#cost','300');await page.fill('#salePrice','500');await page.fill('#memo','作業用の備品');await page.click('#saveProduct');
   await page.locator('#detailView:not([hidden])').waitFor();assert((await page.locator('#productDetail').innerText()).includes('5 個'));

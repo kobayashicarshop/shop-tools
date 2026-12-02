@@ -10,7 +10,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQ
  page.on('pageerror',e=>errors.push(e.message));
  try{
   await page.goto(base+'/',{waitUntil:'load'});
-  assert.equal(await page.locator('nav.tool-nav a').count(),5);
+  assert.deepEqual(await page.locator('nav.tool-nav a').evaluateAll(links=>links.map(link=>link.dataset.toolLink)),
+   ['home','receipt','estimate','calc','photo','checklist']);
   assert.equal(await page.locator('a.tool[href="./estimate/"]').count(),1);
   await page.locator('a.tool[href="./receipt/"]').click();
   await page.waitForURL('**/receipt/');

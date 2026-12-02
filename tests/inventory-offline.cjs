@@ -15,6 +15,9 @@ const coreMatch = workerSource.match(/const CORE=\[([\s\S]*?)\];/);
 assert(coreMatch, 'Worker must declare its static CORE assets');
 const core = [...coreMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
 assert(core.includes('./inventory/store.js') && core.includes('./settings/'));
+for (const asset of ['./checklist/', './checklist/app.js', './checklist/store.js', './checklist/pdf.js', './checklist/style.css']) {
+  assert(core.includes(asset), 'Precache must include ' + asset);
+}
 assert(!/\bskipWaiting\s*\(/.test(workerSource), 'Test must exercise the normal waiting-worker lifecycle');
 const normalizePrefix = value => (value === '/' ? '/' : '/' + value.replace(/^\/+|\/+$/g, '') + '/');
 const prefixes = [...new Set(['/', '/shop-tools/', ...(process.env.TEST_BASE_URL ? [normalizePrefix(new URL(process.env.TEST_BASE_URL).pathname)] : [])])];
@@ -127,6 +130,24 @@ async function seedOtherCustomerData(page) {
   });
 }
 
+async function offlineChecklist(page, base) {
+  // First visit while offline, using only assets installed by the service worker.
+  await page.goto(base + 'checklist/');
+  await page.getByRole('button', { name: '＋ 新規作成' }).click();
+  await page.getByRole('textbox', { name: 'タイトル' }).fill('オフラインの施工確認');
+  await page.getByRole('button', { name: '＋ 項目' }).click();
+  await page.getByRole('textbox', { name: '項目名' }).fill('動作確認');
+  await page.getByRole('button', { name: '実施記録を開く' }).click();
+  await page.getByRole('checkbox', { name: '動作確認' }).check();
+  await page.getByRole('textbox', { name: '動作確認 の備考' }).fill('記録テスト');
+  await page.reload({ waitUntil: 'load' });
+  assert(await page.getByRole('checkbox', { name: '動作確認' }).isChecked());
+  assert.equal(await page.getByRole('textbox', { name: '動作確認 の備考' }).inputValue(), '記録テスト');
+  const pdf = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'PDFを保存' }).click();
+  assert.equal(await (await pdf).failure(), null);
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -179,8 +200,10 @@ async function seedOtherCustomerData(page) {
         assert.equal(beforeUpdate.products.length, 2);
         assert.equal(beforeUpdate.movements.length, 5);
         assert.equal(beforeUpdate.products.find(product => product.barcode).barcode, '0012345678905');
+        await offlineChecklist(page, server.base);
         const allBeforeUpdate = await backup(page, server.base);
         assert.deepEqual(allBeforeUpdate.inventory, beforeUpdate);
+        assert.equal(allBeforeUpdate.checklists.lists[0].items[0].note, '記録テスト');
         assert.deepEqual(allBeforeUpdate.calculator.rating, [1, 2, 3, 4, 5]);
         assert(allBeforeUpdate.photoDraft.pairs[0].photo.startsWith('data:image/png;base64,'));
 
