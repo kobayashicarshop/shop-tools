@@ -1,14 +1,14 @@
 /* Static shell only; never cache user data, generated PDFs or file uploads. */
-const CACHE='toolbox-shell-v25', ROOT=new URL('./',self.registration.scope);
+const CACHE='toolbox-shell-v26', ROOT=new URL('./',self.registration.scope);
 const CORE=[
- './','./index.html','./shared/shell.js','./shared/shell.css','./shared/shell.css?v=25','./shared/tool-ui.css?v=25',
+ './','./index.html','./shared/shell.js','./shared/shell.css','./shared/shell.css?v=25','./shared/tool-ui.css?v=26',
  './manifest.webmanifest','./icons/app-icon.svg',
- './merchant-calculator/','./merchant-calculator/app.js?v=25','./merchant-calculator/style.css?v=25',
- './receipt/','./receipt/app.js?v=25','./receipt/style.css?v=25',
- './estimate/','./estimate/app.js','./estimate/style.css?v=25',
- './before-after-tsukurukun/','./settings/',
+ './merchant-calculator/','./merchant-calculator/app.js?v=25','./merchant-calculator/style.css?v=26',
+ './receipt/','./receipt/app.js?v=26','./receipt/style.css?v=26',
+ './estimate/','./estimate/app.js?v=26','./estimate/style.css?v=25',
+ './before-after-tsukurukun/','./before-after-tsukurukun/style.css?v=26','./settings/',
  './checklist/','./checklist/app.js?v=24','./checklist/store.js?v=13','./checklist/photos.js','./checklist/pdf.js?v=24','./checklist/style.css?v=22',
- './inventory/','./inventory/app.js','./inventory/style.css','./inventory/store.js','./inventory/scanner.js',
+ './inventory/','./inventory/app.js?v=26','./inventory/style.css?v=26','./inventory/store.js','./inventory/scanner.js',
  './inventory/vendor/zxing-browser-0.2.1.min.js','./inventory/vendor/zxing-library-0.23.0.min.js'
 ];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(async c=>{for(const p of CORE){try{await c.add(new Request(new URL(p,ROOT),{cache:'reload'}))}catch(_){/* Missing files on first deployment are tolerated */}}})));

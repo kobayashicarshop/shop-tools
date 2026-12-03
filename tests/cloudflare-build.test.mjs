@@ -14,7 +14,7 @@ const publicFiles = [
   'estimate/index.html', 'estimate/style.css', 'estimate/app.js',
   'merchant-calculator/index.html', 'merchant-calculator/style.css',
   'merchant-calculator/app.js', 'merchant-calculator/manifest.webmanifest',
-  'before-after-tsukurukun/index.html', 'settings/index.html',
+  'before-after-tsukurukun/index.html', 'before-after-tsukurukun/style.css', 'settings/index.html',
   'checklist/index.html', 'checklist/app.js', 'checklist/store.js', 'checklist/photos.js', 'checklist/pdf.js', 'checklist/style.css',
   'inventory/index.html', 'inventory/app.js', 'inventory/style.css',
   'inventory/store.js', 'inventory/scanner.js',

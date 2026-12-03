@@ -60,6 +60,7 @@ async function createProduct(page, name, quantity) {
     await page.locator('#saveProduct').click();
     await page.waitForFunction(() => typeof inventorySafety.releaseSave === 'function');
     assert.equal(await page.locator('#saveProduct').getAttribute('aria-busy'), 'true');
+    assert.equal(await page.locator('#saveProduct').innerText(), '商品を保存中…');
     assert.equal(await page.locator('#back').isDisabled(), true, 'Pending save disables navigation buttons');
     assert.equal(await page.locator('#productName').isDisabled(), true, 'Pending save locks form fields');
     assert.equal(await page.locator('#newProduct').isDisabled(), true, 'Pending save cannot create a different edit target');
@@ -79,6 +80,7 @@ async function createProduct(page, name, quantity) {
     });
     await page.evaluate(() => inventorySafety.releaseSave());
     await page.waitForFunction(() => document.querySelector('#status').textContent === '商品を保存しました' && !document.querySelector('#back').disabled);
+    assert.equal(await page.locator('#status').getAttribute('data-tone'), 'success');
     const after = await page.evaluate(async () => new (await import('./store.js')).InventoryStore().exportData());
     const firstBefore = before.products.find(product => product.id === firstId);
     const firstAfter = after.products.find(product => product.id === firstId);

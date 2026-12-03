@@ -15,9 +15,10 @@ const coreMatch = workerSource.match(/const CORE=\[([\s\S]*?)\];/);
 assert(coreMatch, 'Worker must declare its static CORE assets');
 const core = [...coreMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
 assert(core.includes('./inventory/store.js') && core.includes('./settings/'));
-for (const asset of ['shared/tool-ui.css', 'shared/shell.css', 'receipt/app.js', 'receipt/style.css', 'estimate/style.css',
-  'merchant-calculator/app.js', 'merchant-calculator/style.css']) {
-  assert(core.includes('./' + asset + '?v=25'), 'Precache must include the current ' + asset);
+for (const asset of ['shared/tool-ui.css?v=26', 'shared/shell.css?v=25', 'receipt/app.js?v=26', 'receipt/style.css?v=26',
+  'estimate/app.js?v=26', 'estimate/style.css?v=25', 'merchant-calculator/app.js?v=25', 'merchant-calculator/style.css?v=26',
+  'before-after-tsukurukun/style.css?v=26', 'inventory/app.js?v=26', 'inventory/style.css?v=26']) {
+  assert(core.includes('./' + asset), 'Precache must include the current ' + asset);
 }
 for (const asset of ['./checklist/', './checklist/app.js?v=24', './checklist/store.js?v=13', './checklist/photos.js', './checklist/pdf.js?v=24', './checklist/style.css?v=22']) {
   assert(core.includes(asset), 'Precache must include ' + asset);
@@ -220,6 +221,12 @@ async function offlineChecklist(page, base) {
         assert.equal(beforeUpdate.products.length, 2);
         assert.equal(beforeUpdate.movements.length, 5);
         assert.equal(beforeUpdate.products.find(product => product.barcode).barcode, '0012345678905');
+        await page.goto(server.base + 'before-after-tsukurukun/');
+        await page.locator('[data-photo="photo"] img').waitFor();
+        assert.equal(await page.locator('.footer-actions').evaluate(el => getComputedStyle(el).position), 'fixed');
+        const offlinePhoto = page.waitForEvent('download');
+        await page.locator('#createPdf').click();
+        assert.equal(fs.readFileSync(await (await offlinePhoto).path()).subarray(0,8).toString(), '%PDF-1.4');
         await offlineChecklist(page, server.base);
         const allBeforeUpdate = await backup(page, server.base);
         assert.deepEqual(allBeforeUpdate.inventory, beforeUpdate);

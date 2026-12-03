@@ -156,15 +156,6 @@
   object-fit: contain;
 }
 .thumb-placeholder { display: grid; place-items: center; color: var(--tool-muted); font-size: 11px; }
-.file-label {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-color: var(--tool-line);
-  background: var(--tool-soft);
-}
-.file-label input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: inherit; }
 button.minor { border-color: var(--tool-line); color: var(--tool-danger); }
 .range { display: block; width: 100%; min-height: 44px; margin: 0; }
 

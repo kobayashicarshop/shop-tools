@@ -23,6 +23,7 @@ const PUBLIC_FILES = [
   'merchant-calculator/app.js',
   'merchant-calculator/manifest.webmanifest',
   'before-after-tsukurukun/index.html',
+  'before-after-tsukurukun/style.css',
   'checklist/index.html',
   'checklist/app.js',
   'checklist/store.js',

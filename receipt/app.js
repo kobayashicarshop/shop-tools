@@ -5,7 +5,7 @@ const json=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)||'nu
 const save=(key,value)=>localStorage.setItem(key,JSON.stringify(value));
 const defaultData=()=>({issueDate:today(),showNumber:false,receiptNo:'',recipient:'',suffix:'様',rate:'10',taxMode:'incl',amount:'',purpose:'',payment:'',issuerText:'',stampData:'',stampSize:30,removeWhite:true,revenueStamp:false,showTaxDetail:true,roundMode:'floor',notes:'',mixed:false,gross10:'',gross8:'',grossNone:'',invoice:false,registration:''});
 let state={...defaultData(),...json(DRAFT,{})}, issuer=json(ISSUER,{}),templates=json(TEMPLATES,[]),history=json(HISTORY,[]);
-let screen='home',currentHistory=null,previewSource=null,busy=false,toastTimeout=null;
+let screen='home',currentHistory=null,previewSource=null,activeTask=null,toastTimeout=null;
 const root=$('receiptRoot');
 root.innerHTML=[
 '<header class="top tool-header tool-width"><button class="back" id="back" type="button" hidden>戻る</button><h1 id="screenTitle">領収書作成</h1></header>',
@@ -70,7 +70,7 @@ root.innerHTML=[
 '<section id="s-settings" class="screen"><main class="tool-width edit document-flow"><section class="tool-card"><h2>領収書データ</h2>',
 '<p class="helper">発行元・角印・テンプレート・履歴は、この端末のブラウザに保存されます。機種変更時は旧端末から書き出して、新端末で読み込んでください。</p>',
 '<div class="document-actions"><button class="action-btn primary" id="exportAll" type="button">保存データを書き出す</button>',
-'<label class="file-label">保存データを読み込む<input id="importAll" type="file" accept="application/json,.json"></label></div>',
+'<label class="file-label"><span>保存データを読み込む</span><input id="importAll" type="file" accept="application/json,.json"></label></div>',
 '<p class="helper">バックアップには領収書データや角印が含まれます。安全な場所に保管してください。</p></section>',
 '<section class="tool-card"><h2>使い方を試す</h2><p class="helper">架空の入力例で領収書の作成画面を開きます。保存済みの履歴は変更しません。</p>',
 '<div class="document-actions"><button class="action-btn" id="demo" type="button">サンプルを入力</button></div></section>',
@@ -92,7 +92,16 @@ function gather(){
  return state;
 }
 function persist(){try{save(DRAFT,gather())}catch(error){console.warn('下書きを保存できません',error)}}
-function toast(message){const el=$('toast');el.textContent=message;el.classList.add('show');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>el.classList.remove('show'),3300)}
+function toast(message,tone='info'){const el=$('toast');el.textContent=message;el.dataset.tone=tone;el.classList.add('show');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>el.classList.remove('show'),3300)}
+function runTask(id,workingLabel,action){
+ if(activeTask)return;
+ const input=$(id),control=input.closest('.file-label')||input;
+ const label=control.querySelector('span')||control,original=label.textContent;
+ input.disabled=true;control.setAttribute('aria-busy','true');label.textContent=workingLabel;
+ activeTask=Promise.resolve().then(action).finally(()=>{
+  input.disabled=false;control.removeAttribute('aria-busy');label.textContent=original;activeTask=null;
+ });
+}
 function show(name){
  if(screen==='edit')persist();screen=name;
  document.querySelectorAll('.screen').forEach(el=>el.classList.toggle('active',el.id==='s-'+name));
@@ -104,8 +113,8 @@ function show(name){
  if(name==='history')renderHistory();
  window.scrollTo(0,0);
 }
-$('back').onclick=()=>show(screen==='preview'?'edit':'home');
-document.addEventListener('click',e=>{const link=e.target.closest('[data-go]');if(link){e.preventDefault();show(link.dataset.go)}});
+$('back').onclick=()=>{if(!activeTask)show(screen==='preview'?'edit':'home')};
+document.addEventListener('click',e=>{const link=e.target.closest('[data-go]');if(link){e.preventDefault();if(!activeTask)show(link.dataset.go)}});
 function updateOptions(){
  $('numberField').hidden=!$('showNumber').checked;
  $('mixedFields').hidden=!$('mixed').checked;
@@ -125,7 +134,7 @@ for(const id of ids){const el=$(id);el.addEventListener('input',()=>{gather();up
 for(const name of ['rate','taxMode'])document.querySelectorAll('input[name='+name+']').forEach(el=>el.addEventListener('change',()=>{gather();updateOptions();persist()}));
 function saveIssuer(){
  gather();issuer={issuerText:state.issuerText,stampData:state.stampData,stampSize:Number(state.stampSize),registration:state.registration,removeWhite:state.removeWhite};
- try{save(ISSUER,issuer);toast('発行元と角印を保存しました。次回から自動で入力します。')}catch(error){toast('保存できません。空き容量をご確認ください。')}
+ try{save(ISSUER,issuer);toast('発行元と角印を保存しました。次回から自動で入力します。','success')}catch(error){toast('保存できません。空き容量をご確認ください。','error')}
 }
 $('saveIssuer').onclick=saveIssuer;
 function imageFile(file){
@@ -292,42 +301,40 @@ function openDB(){return new Promise((resolve,reject)=>{const q=indexedDB.open(D
 async function putPdf(id,pdf){const db=await openDB();return new Promise((resolve,reject)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(pdf,id);t.oncomplete=()=>{db.close();resolve()};t.onerror=()=>{db.close();reject(t.error)}})}
 async function getPdf(id){const db=await openDB();return new Promise((resolve,reject)=>{const t=db.transaction('files','readonly'),r=t.objectStore('files').get(id);r.onsuccess=()=>{db.close();resolve(r.result||null)};r.onerror=()=>{db.close();reject(r.error)}})}
 async function removePdf(id){try{const db=await openDB();await new Promise((resolve,reject)=>{const t=db.transaction('files','readwrite');t.objectStore('files').delete(id);t.oncomplete=()=>{db.close();resolve()};t.onerror=()=>{db.close();reject(t.error)}})}catch(error){console.warn(error)}}
-async function createPreview(){
- gather();const err=validate(state);if(err){toast(err);return}
- try{save(ISSUER,{issuerText:state.issuerText,stampData:state.stampData,stampSize:state.stampSize,registration:state.registration,removeWhite:state.removeWhite})}catch(error){console.warn(error)}
- currentHistory=null;previewSource={...state};await draw(previewSource);show('preview')
-}
-$('create').onclick=createPreview;
+$('create').onclick=()=>{
+ gather();const err=validate(state);if(err){toast(err,'error');return}
+ runTask('create','プレビューを作成中…',async()=>{
+  try{save(ISSUER,{issuerText:state.issuerText,stampData:state.stampData,stampSize:state.stampSize,registration:state.registration,removeWhite:state.removeWhite})}catch(error){console.warn(error)}
+  try{currentHistory=null;previewSource={...state};await draw(previewSource);show('preview')}
+  catch(error){console.error(error);toast('プレビューを作成できませんでした','error')}
+ });
+};
 async function storeHistory(blob,data){
  const id='r'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  const entry={id,createdAt:new Date().toISOString(),recipient:data.recipient,amount:totals(data).total,issueDate:data.issueDate,data:{...data}};
- try{
-  await putPdf(id,blob);
-  history.unshift(entry);
-  const dropped=history.splice(50);save(HISTORY,history);
-  for(const item of dropped)await removePdf(item.id);
- }catch(error){toast('PDFは作成しましたが、履歴の保存に失敗しました');console.error(error)}
+ await putPdf(id,blob);
+ const next=[entry,...history].slice(0,50),dropped=history.slice(49);
+ try{save(HISTORY,next)}catch(error){await removePdf(id);throw error}
+ history=next;
+ for(const item of dropped)await removePdf(item.id);
 }
-async function produce(){
- if(busy)return;
- busy=true;$('downloadPdf').disabled=true;
+$('downloadPdf').onclick=()=>runTask('downloadPdf','PDFを作成中…',async()=>{
  try{
   const d=previewSource||{...state},canvas=await draw(d),pdf=pdfBytes(canvas),name=filename(d);
   download(pdf,name);
-  await storeHistory(pdf,d);
-  toast('PDFを作成しました。履歴に保存しました');
+  try{
+   await storeHistory(pdf,d);
+   toast('PDFを作成しました。履歴に保存しました','success');
+  }catch(error){console.error(error);toast('PDFは作成しましたが、履歴の保存に失敗しました','error')}
  }catch(error){
-  console.error(error);toast('PDFを作成できませんでした');
- }finally{
-  busy=false;$('downloadPdf').disabled=false;
+  console.error(error);toast('PDFを作成できませんでした','error');
  }
-}
-$('downloadPdf').onclick=produce;
+});
 $('saveTemplate').onclick=()=>{
  gather();const name=prompt('テンプレートの名前を入力してください');
  if(!name)return;if(templates.length>=40){toast('テンプレートは40件までです');return}
  templates.unshift({id:'t'+Date.now().toString(36),name:name.trim().slice(0,50),data:{...state},savedAt:new Date().toISOString()});
- try{save(TEMPLATES,templates);toast('テンプレートを保存しました')}catch(error){toast('テンプレートを保存できませんでした')}
+ try{save(TEMPLATES,templates);toast('テンプレートを保存しました','success')}catch(error){toast('テンプレートを保存できませんでした','error')}
 };
 function escape(s){return String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
 function renderTemplates(){
@@ -350,19 +357,21 @@ root.addEventListener('click',async e=>{
 });
 $('demo').onclick=()=>{state={...defaultData(),recipient:'山田 太郎',amount:'17000',purpose:'サービス提供代金として',payment:'オンライン決済',issuerText:'サンプルサービス\n東京都〇〇区1-2-3\n03-0000-0000'};save(DRAFT,state);show('edit');toast('架空の内容を入力しました')};
 const b64=blob=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=()=>reject(r.error);r.readAsDataURL(blob)});
-$('exportAll').onclick=async()=>{if(busy)return;busy=true;try{
+$('exportAll').onclick=()=>runTask('exportAll','書き出し中…',async()=>{try{
  const pdfs={};for(const h of history){const pdf=await getPdf(h.id);if(pdf)pdfs[h.id]=await b64(pdf)}
  const out={type:'receipt_unified_backup',version:2,at:new Date().toISOString(),issuer,templates,history,draft:state,pdfs};
- const blob=new Blob([JSON.stringify(out)],{type:'application/json'});download(blob,'領収書バックアップ_'+today()+'.json');toast('データを書き出しました');
- }catch(error){toast('バックアップを作成できませんでした')}finally{busy=false}
-};
-$('importAll').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;
+ const blob=new Blob([JSON.stringify(out)],{type:'application/json'});download(blob,'領収書バックアップ_'+today()+'.json');toast('データを書き出しました','success');
+ }catch(error){toast('バックアップを作成できませんでした','error')}
+});
+$('importAll').onchange=e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;
+ runTask('importAll','バックアップを読み込み中…',async()=>{
  try{const data=JSON.parse(await file.text());if(data.type!=='receipt_unified_backup'||data.version!==2||!Array.isArray(data.history)||!Array.isArray(data.templates))throw Error('対応しないファイルです');
  if(!confirm('現在の領収書データを上書きして復元しますか？'))return;
  for(const [id,b] of Object.entries(data.pdfs||{})){const bin=atob(b),buf=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);await putPdf(id,new Blob([buf],{type:'application/pdf'}))}
  issuer=data.issuer||{};templates=data.templates.slice(0,40);history=data.history.slice(0,50);state={...defaultData(),...(data.draft||{})};
- save(ISSUER,issuer);save(TEMPLATES,templates);save(HISTORY,history);save(DRAFT,state);toast('バックアップを復元しました');show('home');
- }catch(error){toast('読み込めませんでした：'+error.message)}finally{e.target.value=''}
+ save(ISSUER,issuer);save(TEMPLATES,templates);save(HISTORY,history);save(DRAFT,state);toast('バックアップを復元しました','success');show('home');
+ }catch(error){toast('読み込めませんでした：'+error.message,'error')}
+ });
 };
 function migrate(){
  // Reuse older integrated inputs and issuer templates only on first launch.
@@ -383,5 +392,5 @@ function migrate(){
   if(!state.registration)state.registration=global.registration||'';
  }
 }
-migrate();populate();window.__toolBeforeLeave=()=>{persist();return Promise.resolve()};
+migrate();populate();window.__toolBeforeLeave=async()=>{await activeTask;persist()};
 })();

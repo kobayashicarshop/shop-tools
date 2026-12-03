@@ -73,4 +73,7 @@
 .launch-note p, .launch-note small { display: block; margin: 0; padding: 0 12px 10px; color: var(--tool-muted); font-size: 13px; line-height: 1.6; }
 footer { margin: 18px 0; color: var(--tool-muted); font-size: 12px; line-height: 1.65; text-align: center; }
 
+@media (prefers-reduced-motion: no-preference) {
+  #feeResultCard:not([hidden]) { animation: tool-reveal 160ms ease-out; }
+}
 @media (min-width: 650px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

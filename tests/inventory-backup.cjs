@@ -177,6 +177,8 @@ async function addExtraProduct(page) {
     const cancelled = await restore(target, original, false);
     assert.equal(cancelled.dialogs.length, 1);
     assert.deepEqual(withoutTime(await backup(target)), withoutTime(beforeInvalid), 'Cancelling a valid replacement leaves every store unchanged');
+    // Start the failure scenarios with a fresh document so repeated exports stay below Chromium's download burst limit.
+    await target.reload();
 
     const partial = clone(original);
     partial.profile.business = '復元が中断する架空設定';

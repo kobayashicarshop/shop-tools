@@ -101,6 +101,7 @@ async function assertPreviewActions(page) {
 
   await page.locator('nav.tool-nav a[data-tool-link="photo"]').click();
   await page.waitForURL('**/before-after-tsukurukun/');
+  await assertLayout(page);
   await page.locator('#customerName').fill('写真保存テスト');
   const before=page.locator('input[data-file="before"]').first();
   const after=page.locator('input[data-file="after"]').first();
@@ -108,7 +109,38 @@ async function assertPreviewActions(page) {
   await page.waitForFunction(()=>document.querySelectorAll('img.photo').length>=1);
   await after.setInputFiles({name:'after.png',mimeType:'image/png',buffer:png});
   await page.waitForFunction(()=>document.querySelectorAll('img.photo').length>=2);
+  await page.locator('[data-mode="slider"]').click();
+  assert.equal(await page.locator('[data-mode="slider"]').getAttribute('aria-pressed'),'true');
+  await page.locator('label.tool-toggle').click();
+  assert.equal(await page.locator('[data-labels]').isChecked(),false);
   await page.waitForFunction(()=>document.querySelector('#saveStatus')?.textContent.includes('保存済み'));
+
+  // Hold the final PDF assembly long enough to check the real progress state.
+  await page.evaluate(()=>{
+   const arrayBuffer=Blob.prototype.arrayBuffer;
+   Blob.prototype.arrayBuffer=function(){
+    if(this.type!=='image/jpeg')return arrayBuffer.call(this);
+    return new Promise(resolve=>{
+     window.finishPhotoPdf=()=>{Blob.prototype.arrayBuffer=arrayBuffer;resolve(arrayBuffer.call(this))};
+    });
+   };
+  });
+  const photoDownload=page.waitForEvent('download');
+  await page.locator('#createPdf').click();
+  await page.waitForFunction(()=>typeof window.finishPhotoPdf==='function');
+  const pdfControl=page.locator('#createPdf');
+  assert.equal(await pdfControl.getAttribute('aria-busy'),'true');
+  assert.equal(await pdfControl.isDisabled(),true);
+  assert.equal(await page.locator('#sharePdf').isDisabled(),true);
+  assert.equal(await page.locator('#photoEditor').evaluate(el=>el.inert),true);
+  assert.match(await pdfControl.evaluate(el=>getComputedStyle(el,'::before').backgroundImage),/conic-gradient/);
+  assert.equal(await pdfControl.evaluate(el=>getComputedStyle(el,'::before').animationName),'none');
+  await page.evaluate(()=>window.finishPhotoPdf());
+  const photoFile=await photoDownload;
+  const photoPdf=fs.readFileSync(await photoFile.path());
+  assert.equal(photoPdf.subarray(0,8).toString(),'%PDF-1.4');
+  assert(photoPdf.includes(Buffer.from('/Count 1')));
+  await page.locator('#toast.show[data-tone="success"]').waitFor();
 
   await page.locator('nav.tool-nav a[data-tool-link="home"]').click();
   await page.waitForURL(base+'/');
@@ -117,6 +149,7 @@ async function assertPreviewActions(page) {
   await page.locator('#customerName').waitFor();
   assert.equal(await page.inputValue('#customerName'),'写真保存テスト','Photo draft should survive navigation');
   assert((await page.locator('img.photo').count())>=2,'Restored comparison images should remain visible');
+  assert.equal(await page.locator('[data-mode="slider"]').getAttribute('aria-pressed'),'true');
 
   // Quotation: inclusive input is the default; unit fields are completely removed.
   await page.goto(base+'/estimate/');
@@ -232,9 +265,11 @@ async function assertPreviewActions(page) {
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('estimate_worktools_history_v1')||'[]').length>=2);
 
   await page.goto(base+'/settings/');
+  await assertLayout(page);
   await page.fill('#business','テスト事業者');
   await page.locator('#saveProfile').click();
   assert((await page.locator('#status').innerText()).includes('保存しました'));
+  assert.equal(await page.locator('#status').getAttribute('data-tone'),'success');
   const backupDownload=page.waitForEvent('download');
   await page.locator('#export').click();
   const backupFile=await backupDownload;
