@@ -99,15 +99,15 @@ export async function createPdf({ title, description, metadata, groups }, files,
     });
     images.push(image);
   }
-  function textBlock(text, { size = 30, bold = false, indent = 0, gap = 10, checked } = {}) {
+  function textBlock(text, { size = 30, bold = false, indent = 0, gap = 10, checked, color = '#222' } = {}) {
     const font = (bold ? '700 ' : '') + size + 'px ' + FONT;
     const lineHeight = Math.ceil(size * 1.45);
     ctx.font = font;
     const lines = [...wrapText(ctx, text, WIDTH - MARGIN * 2 - indent)];
-    return { lines, font, lineHeight, height: lines.length * lineHeight + gap, indent, gap, checked };
+    return { lines, font, lineHeight, height: lines.length * lineHeight + gap, indent, gap, checked, color };
   }
   async function drawText(block) {
-    const { lines, font, lineHeight, indent, gap, checked } = block;
+    const { lines, font, lineHeight, indent, gap, checked, color } = block;
     ctx.font = font;
     let first = true;
     for (const line of lines) {
@@ -116,7 +116,7 @@ export async function createPdf({ title, description, metadata, groups }, files,
         startPage();
         ctx.font = font;
       }
-      ctx.fillStyle = '#222';
+      ctx.fillStyle = color;
       if (first && typeof checked === 'boolean') {
         ctx.strokeStyle = '#303030';
         ctx.lineWidth = 3;
@@ -164,7 +164,7 @@ export async function createPdf({ title, description, metadata, groups }, files,
     }
   }
   async function drawItem(item, sectionTitle) {
-    const section = sectionTitle ? textBlock(sectionTitle, { size: 34, bold: true, gap: 12 }) : null;
+    const section = sectionTitle ? textBlock(sectionTitle, { size: 34, bold: true, gap: 12, color: '#285f9e' }) : null;
     const photos = item.photos ?? [];
     const note = item.note ? textBlock('備考：' + item.note, { size: 25, indent: ITEM_INDENT, gap: 12 }) : null;
     // Long notes follow the gallery so they do not separate the item from its first photos.

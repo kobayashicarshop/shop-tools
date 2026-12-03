@@ -2,7 +2,7 @@ import {
   CHECKLIST_KEY, exportChecklists, readAttachedPhotos, readLists, releasePhotos, replaceChecklists,
   tidyPhotos, validateChecklistBackup, writeLists
 } from './store.js?v=13';
-import { createPdf } from './pdf.js?v=23';
+import { createPdf } from './pdf.js?v=24';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 
 const $ = id => document.getElementById(id);

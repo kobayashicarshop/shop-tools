@@ -174,9 +174,9 @@ async function checkLayout(page) {
 
     await page.evaluate(() => {
       const fillText = CanvasRenderingContext2D.prototype.fillText;
-      window.reportLines = [];
+      window.reportText = [];
       CanvasRenderingContext2D.prototype.fillText = function (value, ...args) {
-        window.reportLines.push(value);
+        window.reportText.push({ value, color: this.fillStyle });
         fillText.call(this, value, ...args);
       };
     });
@@ -187,7 +187,10 @@ async function checkLayout(page) {
     assert(pdfStructure.startsWith('%PDF-'), 'PDF download is an actual document');
     assert(Number(pdfStructure.match(/\/Type \/Pages \/Count (\d+)/)?.[1]) > 1, 'Long notes paginate in the PDF');
     if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'checklist.pdf'));
-    const reportLines = await page.evaluate(() => window.reportLines);
+    const reportText = await page.evaluate(() => window.reportText);
+    assert.deepEqual(reportText.filter(line => line.color === '#285f9e').map(line => line.value),
+      ['動作の確認', '最終確認'], 'Only section titles are painted blue');
+    const reportLines = reportText.map(line => line.value);
     assert(!reportLines.some(line => /項目完了|\d+%/.test(line)), 'Reports omit the completion count and percentage');
     let previous = -1;
     for (const line of ['対象名：' + cfg, '実施日：2026-11-30', '動作の確認', '写真を撮影', 'ＧＰＳの動作', '動作確認 75', '最終確認', '配線の固定']) {

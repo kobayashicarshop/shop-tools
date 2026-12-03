@@ -15,7 +15,7 @@ const coreMatch = workerSource.match(/const CORE=\[([\s\S]*?)\];/);
 assert(coreMatch, 'Worker must declare its static CORE assets');
 const core = [...coreMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
 assert(core.includes('./inventory/store.js') && core.includes('./settings/'));
-for (const asset of ['./checklist/', './checklist/app.js?v=23', './checklist/store.js?v=13', './checklist/photos.js', './checklist/pdf.js?v=23', './checklist/style.css?v=22']) {
+for (const asset of ['./checklist/', './checklist/app.js?v=24', './checklist/store.js?v=13', './checklist/photos.js', './checklist/pdf.js?v=24', './checklist/style.css?v=22']) {
   assert(core.includes(asset), 'Precache must include ' + asset);
 }
 assert(!/\bskipWaiting\s*\(/.test(workerSource), 'Test must exercise the normal waiting-worker lifecycle');
