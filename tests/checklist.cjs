@@ -170,6 +170,7 @@ async function checkLayout(page) {
     assert(await pdfButton.isDisabled(), 'Filtering does not change readiness');
     await check('配線の固定').check();
     assert(await pdfButton.isEnabled());
+    assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '100');
 
     await page.evaluate(() => {
       const fillText = CanvasRenderingContext2D.prototype.fillText;
@@ -187,8 +188,9 @@ async function checkLayout(page) {
     assert(Number(pdfStructure.match(/\/Type \/Pages \/Count (\d+)/)?.[1]) > 1, 'Long notes paginate in the PDF');
     if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'checklist.pdf'));
     const reportLines = await page.evaluate(() => window.reportLines);
+    assert(!reportLines.some(line => /項目完了|\d+%/.test(line)), 'Reports omit the completion count and percentage');
     let previous = -1;
-    for (const line of ['3 / 3 項目完了（100%）', '動作の確認', '写真を撮影', 'ＧＰＳの動作', '動作確認 75', '最終確認', '配線の固定']) {
+    for (const line of ['対象名：' + cfg, '実施日：2026-11-30', '動作の確認', '写真を撮影', 'ＧＰＳの動作', '動作確認 75', '最終確認', '配線の固定']) {
       const index = reportLines.indexOf(line);
       assert(index > previous, 'The grouped PDF includes ' + line + ' in order while the filter is on');
       previous = index;

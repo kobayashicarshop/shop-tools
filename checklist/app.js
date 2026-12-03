@@ -2,7 +2,7 @@ import {
   CHECKLIST_KEY, exportChecklists, readAttachedPhotos, readLists, releasePhotos, replaceChecklists,
   tidyPhotos, validateChecklistBackup, writeLists
 } from './store.js?v=13';
-import { createPdf } from './pdf.js?v=22';
+import { createPdf } from './pdf.js?v=23';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 
 const $ = id => document.getElementById(id);
@@ -992,14 +992,13 @@ function download(blob, name) {
 
 function completedRecord(id) {
   const list = getById(readLists(), id);
-  const status = measure(list);
-  const reason = reportBlockReason(status);
+  const reason = reportBlockReason(measure(list));
   if (reason) throw new Error(reason);
-  return { list, summary: status.text };
+  return list;
 }
 
 async function exportPdf(id, control) {
-  const { list, summary } = completedRecord(id);
+  const list = completedRecord(id);
   const title = titleOf(list);
   const groups = recordGroups(list).map(({ section, items }) => ({
     title: section ? sectionTitle(section) : '',
@@ -1011,7 +1010,7 @@ async function exportPdf(id, control) {
   ].filter(Boolean);
   const files = await readAttachedPhotos(groups.flatMap(group => group.items));
   try {
-    const data = { title, description: list.description, metadata, summary, groups };
+    const data = { title, description: list.description, metadata, groups };
     const pdf = await createPdf(data, files, percent => {
       const progress = percent + '%';
       if (control.style.getPropertyValue('--task-progress') === progress) return;

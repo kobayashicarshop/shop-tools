@@ -68,7 +68,7 @@ function imagePdf(images) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-export async function createPdf({ title, description, metadata, summary, groups }, files, onProgress) {
+export async function createPdf({ title, description, metadata, groups }, files, onProgress) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -191,7 +191,6 @@ export async function createPdf({ title, description, metadata, summary, groups 
     await drawText(textBlock(title, { size: 46, bold: true, gap: 18 }));
     for (const line of metadata) await drawText(textBlock(line, { size: 25, gap: 4 }));
     if (description) await drawText(textBlock(description, { size: 27 }));
-    await drawText(textBlock(summary, { bold: true, gap: 24 }));
     for (const group of groups) {
       for (const [index, item] of group.items.entries()) {
         await drawItem(item, index === 0 ? group.title : '');

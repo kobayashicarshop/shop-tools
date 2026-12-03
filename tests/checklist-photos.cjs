@@ -121,7 +121,7 @@ async function verifyPdfLayout(page) {
     };
     try {
       const pdf = await createPdf({
-        title: '写真記録の配置確認', description: '', metadata: [], summary: '22 / 22 項目完了（100%）', groups
+        title: '写真記録の配置確認', description: '', metadata: [], groups
       }, files);
       const preview = capturePreview ? await new Promise((resolve, reject) => {
         const reader = new FileReader();
