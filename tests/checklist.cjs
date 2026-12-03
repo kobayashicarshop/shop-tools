@@ -104,7 +104,7 @@ async function checkLayout(page) {
 
     await button('実施記録を開く').click();
     const progressColor = () => page.locator('.record-progress .progress-bar').evaluate(bar => getComputedStyle(bar).backgroundColor);
-    assert.equal(await progressColor(), 'rgb(87, 106, 129)', 'No checks uses neutral gray');
+    assert.equal(await progressColor(), 'rgb(102, 102, 102)', 'No checks uses neutral gray');
     const gps = check('ＧＰＳの動作');
     await gps.evaluate(control => { control.dataset.testStable = 'true'; });
     await gps.check();
