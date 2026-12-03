@@ -10,6 +10,7 @@ const PUBLIC_FILES = [
   'sw.js',
   'shared/shell.css',
   'shared/shell.js',
+  'shared/tool-ui.css',
   'icons/app-icon.svg',
   'receipt/index.html',
   'receipt/style.css',

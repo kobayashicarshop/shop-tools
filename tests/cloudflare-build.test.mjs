@@ -9,7 +9,7 @@ import test from 'node:test';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const publicFiles = [
-  'index.html', 'manifest.webmanifest', 'sw.js', 'shared/shell.css', 'shared/shell.js',
+  'index.html', 'manifest.webmanifest', 'sw.js', 'shared/shell.css', 'shared/shell.js', 'shared/tool-ui.css',
   'icons/app-icon.svg', 'receipt/index.html', 'receipt/style.css', 'receipt/app.js',
   'estimate/index.html', 'estimate/style.css', 'estimate/app.js',
   'merchant-calculator/index.html', 'merchant-calculator/style.css',

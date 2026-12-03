@@ -15,6 +15,10 @@ const coreMatch = workerSource.match(/const CORE=\[([\s\S]*?)\];/);
 assert(coreMatch, 'Worker must declare its static CORE assets');
 const core = [...coreMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
 assert(core.includes('./inventory/store.js') && core.includes('./settings/'));
+for (const asset of ['shared/tool-ui.css', 'shared/shell.css', 'receipt/app.js', 'receipt/style.css', 'estimate/style.css',
+  'merchant-calculator/app.js', 'merchant-calculator/style.css']) {
+  assert(core.includes('./' + asset + '?v=25'), 'Precache must include the current ' + asset);
+}
 for (const asset of ['./checklist/', './checklist/app.js?v=24', './checklist/store.js?v=13', './checklist/photos.js', './checklist/pdf.js?v=24', './checklist/style.css?v=22']) {
   assert(core.includes(asset), 'Precache must include ' + asset);
 }
