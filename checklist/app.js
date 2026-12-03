@@ -302,7 +302,6 @@ function progress() {
     update(list) {
       const status = measure(list);
       if (status.percent === 100) element.dataset.stage = 'complete';
-      else if (status.percent >= 50) element.dataset.stage = 'half-or-more';
       else if (status.done > 0) element.dataset.stage = 'started';
       else element.dataset.stage = 'not-started';
       caption.textContent = status.text;

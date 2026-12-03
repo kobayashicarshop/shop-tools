@@ -199,10 +199,6 @@ input[type="date"] {
   --progress-color: #a54e10;
   --progress-track: #faead8;
 }
-.progress-group[data-stage="half-or-more"] {
-  --progress-color: #285fbb;
-  --progress-track: #e1eaf5;
-}
 .progress-group[data-stage="complete"] {
   --progress-color: #227346;
   --progress-track: #dcefe3;

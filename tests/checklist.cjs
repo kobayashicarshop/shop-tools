@@ -112,7 +112,7 @@ async function checkLayout(page) {
     assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '33');
     assert.equal(await progressColor(), 'rgb(165, 78, 16)', 'Under half complete is orange');
     await check('写真を撮影').check();
-    assert.equal(await progressColor(), 'rgb(40, 95, 187)', 'Half or more is blue');
+    assert.equal(await progressColor(), 'rgb(165, 78, 16)', 'Progress stays orange until all items are checked');
     await check('配線の固定').check();
     assert.equal(await progressColor(), 'rgb(34, 115, 70)', 'All checked is green');
     await check('配線の固定').uncheck();
