@@ -7,6 +7,7 @@ import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 
 const $ = id => document.getElementById(id);
 const app = $('app');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const pending = new Map();
 const undoActions = [];
 const photoUrls = new Map();
@@ -224,17 +225,28 @@ function selectedList() {
   }
 }
 
+function animateContent(element) {
+  if (reduceMotion.matches || typeof element.animate !== 'function') return;
+  element.getAnimations?.().forEach(animation => animation.cancel());
+  element.animate([
+    { opacity: .76, transform: 'translateY(4px)' },
+    { opacity: 1, transform: 'translateY(0)' }
+  ], { duration: 160, easing: 'ease-out' });
+}
+
 function open(screen = 'list', id, replace = false) {
   if (!flushFields()) return;
   const url = new URL(location.href);
   url.hash = id ? screen + '/' + encodeURIComponent(id) : '';
-  if (url.href !== location.href) {
+  const changed = url.href !== location.href;
+  if (changed) {
     if (replace) history.replaceState(null, '', url);
     else history.pushState(null, '', url);
   }
   render();
   window.scrollTo(0, 0);
   app.querySelector('h2')?.focus({ preventScroll: true });
+  if (changed) animateContent(app);
 }
 
 function render() {
@@ -254,7 +266,9 @@ function render() {
 }
 
 window.addEventListener('popstate', () => {
-  if (flushFields()) render();
+  if (!flushFields()) return;
+  render();
+  animateContent(app);
 });
 window.addEventListener('storage', event => {
   if (event.key !== CHECKLIST_KEY && event.key !== null) return;
@@ -396,8 +410,10 @@ function renderList() {
   search.addEventListener('input', () => { query = search.value; draw(); });
 
   function switchTab(value) {
+    if (tab === value) return;
     tab = value;
     draw();
+    animateContent(cards);
   }
   function draw() {
     const template = tab === 'template';
@@ -592,16 +608,24 @@ function photoPanel(listId, initial) {
     return lists.find(list => list.id === listId)?.items.find(item => item.id === itemId)?.photos ?? [];
   }
 
+  function showPhotoCount(count) {
+    status.textContent = count ? '写真 ' + count + '枚' : '';
+  }
+
   async function attach(files) {
     const photos = [];
     let skipped = 0;
-    status.dataset.loading = '';
+    status.dataset.phase = 'reading';
+    status.style.setProperty('--photo-progress', '0%');
     try {
       for (const [index, file] of files.entries()) {
         status.textContent = '写真を読み込み中 ' + (index + 1) + ' / ' + files.length;
         try { photos.push(await encodePhoto(file)); } catch { skipped++; }
+        status.style.setProperty('--photo-progress', 100 * (index + 1) / files.length + '%');
       }
       if (!photos.length) throw new Error('写真を読み込めません。JPEGやPNGに変換してお試しください。');
+      status.dataset.phase = 'saving';
+      status.textContent = '写真を保存中…';
       const ids = await putPhotoFiles(photos);
       const saved = updateList(listId, list => {
         const item = getById(list.items, itemId);
@@ -612,9 +636,9 @@ function photoPanel(listId, initial) {
       const message = '写真を' + ids.length + '枚保存しました';
       notify(skipped ? message + '。' + skipped + '枚を読み込めませんでした。' : message, skipped ? 'attention' : 'success');
     } finally {
-      delete status.dataset.loading;
-      const count = latestIds().length;
-      status.textContent = count ? '写真 ' + count + '枚' : '';
+      delete status.dataset.phase;
+      status.style.removeProperty('--photo-progress');
+      showPhotoCount(latestIds().length);
     }
   }
 
@@ -665,7 +689,7 @@ function photoPanel(listId, initial) {
 
   async function draw(ids) {
     const version = ++renderVersion;
-    status.textContent = ids.length ? '写真 ' + ids.length + '枚' : '';
+    showPhotoCount(ids.length);
     if (!ids.length) { gallery.replaceChildren(); return; }
     let files;
     try {
@@ -698,6 +722,12 @@ function photoPanel(listId, initial) {
 
 $('photo-dialog').addEventListener('close', () => {
   if (!$('photo-dialog').open) $('photo-full').removeAttribute('src');
+});
+$('photo-dialog').addEventListener('click', event => {
+  const dialog = event.currentTarget;
+  if (event.target !== dialog) return;
+  const { top, right, bottom, left } = dialog.getBoundingClientRect();
+  if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dialog.close();
 });
 
 function renderRecord(initial) {
@@ -796,12 +826,14 @@ function renderRecord(initial) {
   const reportTitle = heading('作業報告書');
   const report = container('section', 'card report-actions', reportTitle,
     container('div', 'row output-actions',
-      taskButton('報告書PDFを作成', 'PDFを作成中…', exportPdf, 'primary'),
-      taskButton('印刷', '印刷', printReport),
-      taskButton('テキストをコピー', 'コピー中…', copyText),
+      taskButton('報告書PDFを作成', exportPdf, {
+        workingLabel: 'PDFを作成中…', className: 'primary', completeLabel: 'PDFを作成しました'
+      }),
+      taskButton('印刷', printReport, { workingLabel: '印刷' }),
+      taskButton('テキストをコピー', copyText, { workingLabel: 'コピー中…' }),
       button('テンプレートに保存', () => copyList(id, 'template'))));
   const jumpToReport = button('報告書へ', () => {
-    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    const behavior = reduceMotion.matches ? 'auto' : 'smooth';
     report.scrollIntoView({ behavior, block: 'start' });
     reportTitle.focus({ preventScroll: true });
   }, 'report-link');
@@ -901,11 +933,13 @@ window.addEventListener('beforeprint', () => {
 window.addEventListener('afterprint', clearPrint);
 
 function syncBusy() {
-  document.querySelectorAll('[data-task]').forEach(control => { control.disabled = busy; });
+  document.querySelectorAll('[data-task]').forEach(control => {
+    control.disabled = busy || control.hasAttribute('data-task-complete');
+  });
 }
 
 async function runTask(action, control, workingLabel) {
-  if (busy || !flushFields()) return;
+  if (busy || !flushFields()) return false;
   busy = true;
   syncBusy();
   const label = control?.textContent;
@@ -915,10 +949,12 @@ async function runTask(action, control, workingLabel) {
   }
   try {
     await action();
+    return true;
   } catch (error) {
     showError(error.name === 'QuotaExceededError'
       ? '端末の空き容量が足りないため、保存できませんでした。'
       : error.message || '処理を完了できませんでした。');
+    return false;
   } finally {
     busy = false;
     syncBusy();
@@ -929,8 +965,19 @@ async function runTask(action, control, workingLabel) {
   }
 }
 
-function taskButton(label, workingLabel, action, className) {
-  const control = button(label, () => runTask(action, control, workingLabel), className);
+function taskButton(label, action, { workingLabel, className, completeLabel } = {}) {
+  const control = button(label, async () => {
+    const completed = await runTask(action, control, workingLabel);
+    if (!completed || !completeLabel || !control.isConnected) return;
+    control.dataset.taskComplete = '';
+    control.textContent = completeLabel;
+    syncBusy();
+    setTimeout(() => {
+      delete control.dataset.taskComplete;
+      control.textContent = label;
+      syncBusy();
+    }, 1300);
+  }, className);
   control.dataset.task = '';
   return control;
 }

@@ -120,9 +120,23 @@ async function openRecord(page, name = title, action = '開く') {
     assert.equal(await picker.getAttribute('accept'), 'image/*');
     assert.equal(await picker.getAttribute('multiple'), '');
     assert.equal(await picker.getAttribute('capture'), null);
+    await page.evaluate(() => {
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      let conversions = 0;
+      HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
+        if (++conversions !== 2) { toBlob.call(this, callback, ...args); return; }
+        HTMLCanvasElement.prototype.toBlob = toBlob;
+        toBlob.call(this, blob => { window.finishTestPhoto = () => callback(blob); }, ...args);
+      };
+    });
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), picker.click()]);
     assert(chooser.isMultiple());
     await chooser.setFiles(photos.slice(0, 11));
+    await page.waitForFunction(() => typeof window.finishTestPhoto === 'function');
+    const reading = first.locator('.photo-status[data-phase="reading"]');
+    assert.equal(await reading.textContent(), '写真を読み込み中 2 / 11');
+    assert(await reading.evaluate(status => parseFloat(status.style.getPropertyValue('--photo-progress')) > 0));
+    await page.evaluate(() => window.finishTestPhoto());
     await thumbnails(first, 11);
     await picker.setInputFiles([...photos.slice(11, 16), { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('invalid') }]);
     await thumbnails(first, 16);
@@ -143,6 +157,10 @@ async function openRecord(page, name = title, action = '開く') {
     await first.getByRole('button', { name: '写真1を拡大', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('#photo-full').naturalWidth > 0);
     assert(await page.locator('#photo-dialog').isVisible());
+    await page.waitForFunction(() => Math.abs(document.querySelector('#photo-dialog').getBoundingClientRect().bottom - innerHeight) < 2);
+    await page.mouse.click(6, 6);
+    await page.locator('#photo-dialog').waitFor({ state: 'hidden' });
+    await first.getByRole('button', { name: '写真1を拡大', exact: true }).click();
     await btn(page, '写真を削除').click();
     await first.locator('.photo-thumb').nth(15).waitFor({ state: 'detached' });
     await btn(page, '元に戻す').click();
@@ -163,7 +181,11 @@ async function openRecord(page, name = title, action = '開く') {
 
     await page.getByRole('checkbox', { name: '未完了のみ表示' }).check();
     assert.equal(await first.isVisible(), false);
-    const pdf = await download(page, btn(page, '報告書PDFを作成'));
+    const completePdf = btn(page, 'PDFを作成しました');
+    const [pdf] = await Promise.all([
+      download(page, btn(page, '報告書PDFを作成')),
+      completePdf.waitFor().then(async () => assert(await completePdf.isDisabled()))
+    ]);
     assert.equal(pdf.suggestedFilename(), title + '_報告書.pdf');
     const bytes = fs.readFileSync(await pdf.path(), 'latin1');
     assert(bytes.startsWith('%PDF-1.4'));

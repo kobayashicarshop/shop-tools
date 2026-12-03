@@ -274,6 +274,7 @@ async function checkLayout(page) {
     await page.goto(base + '/checklist/');
     await card(label).first().getByRole('button', { name: '開く' }).click();
     assert.equal(await page.locator('.progress-bar').evaluate(bar => getComputedStyle(bar).transitionDuration), '0s');
+    assert.equal(await page.locator('#app').evaluate(app => app.getAnimations().length), 0);
     await button('報告書へ').click();
     assert(await page.getByRole('heading', { name: '作業報告書' }).evaluate(heading => heading === document.activeElement),
       'Jump to report moves focus to its heading');
