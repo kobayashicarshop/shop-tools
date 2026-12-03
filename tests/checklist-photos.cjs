@@ -145,6 +145,18 @@ async function openRecord(page, name = title, action = '開く') {
     await thumbnails(first, 16);
     if (outputDir) await page.screenshot({ path: path.join(outputDir, safari ? 'record-ios.png' : 'record-android.png') });
 
+    const progress = page.getByRole('progressbar');
+    const sticky = () => page.locator('.record-progress').evaluate(box => {
+      return window.scrollY > 100 && Math.abs(box.getBoundingClientRect().top - parseFloat(getComputedStyle(box).top)) < 2;
+    });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    assert(await sticky(), 'Progress stays at the top when scrolled to the report actions');
+    const lastCheck = last.getByRole('checkbox', { name: playback, exact: true });
+    await lastCheck.check();
+    assert.equal(await progress.getAttribute('aria-valuenow'), '100');
+    assert(await sticky(), 'Checking an item while scrolled updates the pinned progress bar');
+    await lastCheck.uncheck();
+
     await page.getByRole('checkbox', { name: '未完了のみ表示' }).check();
     assert.equal(await first.isVisible(), false);
     const pdf = await download(page, btn(page, '報告書PDFを作成'));

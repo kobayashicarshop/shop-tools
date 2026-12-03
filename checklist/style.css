@@ -191,6 +191,14 @@ input[type="date"] {
 #photo-full { display: block; width: 100%; max-height: 65vh; object-fit: contain; background: #edf2f9; border-radius: 9px; }
 .photo-dialog-actions { justify-content: space-between; margin-top: 12px; }
 .progress-group { margin-top: 5px; }
+.record-progress {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 2;
+  padding-block: 10px;
+}
+.record-progress .progress-group { margin-top: 0; }
+html:has(.record-progress) { scroll-padding-top: calc(4rem + env(safe-area-inset-top, 0px)); }
 .progress-text { margin-bottom: 6px; font-variant-numeric: tabular-nums; }
 .progress { height: 8px; border-radius: 8px; overflow: hidden; background: #e1eaf5; }
 .progress-bar {
