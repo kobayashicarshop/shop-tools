@@ -283,7 +283,8 @@ function measure(list) {
   const items = itemsOf(list).filter(item => !item.section);
   const total = items.length;
   const done = items.filter(item => item.done).length;
-  const percent = total ? Math.round(done / total * 100) : 0;
+  const rounded = total ? Math.round(done / total * 100) : 0;
+  const percent = done < total ? Math.min(99, rounded) : rounded;
   return { total, done, percent, text: done + ' / ' + total + ' 項目完了（' + percent + '%）' };
 }
 
@@ -291,14 +292,19 @@ function progress() {
   const caption = node('p', undefined, 'progress-text');
   const bar = node('div', undefined, 'progress-bar');
   const track = container('div', 'progress', bar);
+  const element = container('div', 'progress-group', caption, track);
   track.setAttribute('role', 'progressbar');
   track.setAttribute('aria-label', 'チェックリストの進捗');
   track.setAttribute('aria-valuemin', '0');
   track.setAttribute('aria-valuemax', '100');
   return {
-    element: container('div', 'progress-group', caption, track),
+    element,
     update(list) {
       const status = measure(list);
+      if (status.percent === 100) element.dataset.stage = 'complete';
+      else if (status.percent >= 50) element.dataset.stage = 'half-or-more';
+      else if (status.done > 0) element.dataset.stage = 'started';
+      else element.dataset.stage = 'not-started';
       caption.textContent = status.text;
       track.setAttribute('aria-valuenow', status.percent);
       track.setAttribute('aria-valuetext', status.text);

@@ -103,11 +103,20 @@ async function checkLayout(page) {
     await checkLayout(page);
 
     await button('実施記録を開く').click();
+    const progressColor = () => page.locator('.record-progress .progress-bar').evaluate(bar => getComputedStyle(bar).backgroundColor);
+    assert.equal(await progressColor(), 'rgb(87, 106, 129)', 'No checks uses neutral gray');
     const gps = check('ＧＰＳの動作');
     await gps.evaluate(control => { control.dataset.testStable = 'true'; });
     await gps.check();
     assert.equal(await gps.getAttribute('data-test-stable'), 'true', 'A check does not replace the control');
     assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '33');
+    assert.equal(await progressColor(), 'rgb(165, 78, 16)', 'Under half complete is orange');
+    await check('写真を撮影').check();
+    assert.equal(await progressColor(), 'rgb(40, 95, 187)', 'Half or more is blue');
+    await check('配線の固定').check();
+    assert.equal(await progressColor(), 'rgb(34, 115, 70)', 'All checked is green');
+    await check('配線の固定').uncheck();
+    await check('写真を撮影').uncheck();
     const note = text('ＧＰＳの動作 の備考');
     const longNote = ['現場の備考を記録', ...Array.from({ length: 75 }, (_, index) => '動作確認 ' + (index + 1))].join('\n');
     await note.fill(longNote);

@@ -190,7 +190,23 @@ input[type="date"] {
 #photo-dialog { width: min(720px, calc(100% - 28px)); }
 #photo-full { display: block; width: 100%; max-height: 65vh; object-fit: contain; background: #edf2f9; border-radius: 9px; }
 .photo-dialog-actions { justify-content: space-between; margin-top: 12px; }
-.progress-group { margin-top: 5px; }
+.progress-group {
+  --progress-color: #576a81;
+  --progress-track: #e2e8ee;
+  margin-top: 5px;
+}
+.progress-group[data-stage="started"] {
+  --progress-color: #a54e10;
+  --progress-track: #faead8;
+}
+.progress-group[data-stage="half-or-more"] {
+  --progress-color: #285fbb;
+  --progress-track: #e1eaf5;
+}
+.progress-group[data-stage="complete"] {
+  --progress-color: #227346;
+  --progress-track: #dcefe3;
+}
 .record-progress {
   position: sticky;
   top: env(safe-area-inset-top, 0px);
@@ -199,11 +215,11 @@ input[type="date"] {
 }
 .record-progress .progress-group { margin-top: 0; }
 html:has(.record-progress) { scroll-padding-top: calc(4rem + env(safe-area-inset-top, 0px)); }
-.progress-text { margin-bottom: 6px; font-variant-numeric: tabular-nums; }
-.progress { height: 8px; border-radius: 8px; overflow: hidden; background: #e1eaf5; }
+.progress-text { color: var(--progress-color); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.progress { height: 8px; border-radius: 8px; overflow: hidden; background: var(--progress-track); }
 .progress-bar {
   height: 100%;
-  background: #285fbb;
+  background: var(--progress-color);
   border-radius: inherit;
   transform-origin: left;
   transform: scaleX(0);
