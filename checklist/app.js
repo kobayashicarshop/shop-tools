@@ -570,27 +570,23 @@ function photoPanel(listId, initial) {
   const gallery = node('div', undefined, 'photo-grid');
   const status = node('span', undefined, 'photo-status hint');
   status.setAttribute('role', 'status');
-  const controls = container('div', 'row photo-actions', picker('写真を追加'), picker('カメラで撮る', true), status);
+  const upload = input('', 'file');
+  upload.accept = 'image/*';
+  upload.multiple = true;
+  upload.dataset.task = '';
+  upload.setAttribute('aria-label', title + ' の写真を追加');
+  upload.addEventListener('change', async () => {
+    const files = [...upload.files];
+    upload.value = '';
+    if (!files.length || busy) return;
+    const task = runTask(() => attach(files));
+    photoWrite = task;
+    try { await task; } finally { if (photoWrite === task) photoWrite = undefined; }
+  });
+  const picker = container('label', 'file', node('span', '写真を追加'), upload);
+  const controls = container('div', 'row photo-actions', picker, status);
   const panel = container('div', 'photo-panel', controls, gallery);
   let renderVersion = 0;
-
-  function picker(label, camera = false) {
-    const upload = input('', 'file');
-    upload.accept = 'image/*';
-    upload.multiple = !camera;
-    upload.dataset.task = '';
-    if (camera) upload.setAttribute('capture', 'environment');
-    upload.setAttribute('aria-label', title + ' の' + label);
-    upload.addEventListener('change', async () => {
-      const files = [...upload.files];
-      upload.value = '';
-      if (!files.length || busy) return;
-      const task = runTask(() => attach(files));
-      photoWrite = task;
-      try { await task; } finally { if (photoWrite === task) photoWrite = undefined; }
-    });
-    return container('label', camera ? 'file camera-picker' : 'file', node('span', label), upload);
-  }
 
   function latestIds() {
     return lists.find(list => list.id === listId)?.items.find(item => item.id === itemId)?.photos ?? [];

@@ -116,9 +116,13 @@ async function openRecord(page, name = title, action = '開く') {
     const last = row(page, playback);
     const photos = await makePhotos(page);
     const picker = first.getByLabel(wiring + ' の写真を追加');
+    assert.equal(await first.locator('input[type=file]').count(), 1);
+    assert.equal(await picker.getAttribute('accept'), 'image/*');
     assert.equal(await picker.getAttribute('multiple'), '');
-    assert.equal(await first.getByLabel(wiring + ' のカメラで撮る').getAttribute('capture'), 'environment');
-    await picker.setInputFiles(photos.slice(0, 11));
+    assert.equal(await picker.getAttribute('capture'), null);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), picker.click()]);
+    assert(chooser.isMultiple());
+    await chooser.setFiles(photos.slice(0, 11));
     await thumbnails(first, 11);
     await picker.setInputFiles([...photos.slice(11, 16), { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('invalid') }]);
     await thumbnails(first, 16);

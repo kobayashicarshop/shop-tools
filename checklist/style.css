@@ -471,9 +471,6 @@ dialog::backdrop { background: #00000080; }
   .top-actions button, .report-actions button { padding-inline: 8px; }
   .checklist-controls { padding-inline: 10px; }
 }
-@media (pointer: fine) {
-  .file.camera-picker { display: none; }
-}
 @media (prefers-reduced-motion: reduce) {
   button, .file, .mark, .mark::before, .progress-bar, .record-item,
   input:not([type="checkbox"]):not([type="file"]), textarea, .checklist-page .tool-nav a { transition: none; }
