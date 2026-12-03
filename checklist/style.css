@@ -157,6 +157,9 @@ input[type="date"] {
 }
 .metadata { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(134px, 1fr); gap: 12px; }
 .metadata > .field { margin: 0; }
+.editor-heading { justify-content: space-between; margin-bottom: 12px; }
+.editor-heading h2 { margin: 0; }
+.editor-group + .editor-group { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .editor-entry {
   padding: 12px;
   margin-bottom: 12px;
@@ -166,9 +169,11 @@ input[type="date"] {
 }
 .editor-entry > .field:first-child { margin-top: 0; }
 .editor-entry:focus-within { border-color: var(--input-line); }
-.editor-section { background: var(--soft); }
+.editor-section { border-inline-start: 3px solid var(--input-line); background: var(--soft); }
+.item-actions { gap: 6px; }
+.item-actions button { padding-inline: 8px; font-size: 13px; }
 .item-actions button.danger { margin-inline-start: auto; }
-.bulk { margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; background: #fafafa; }
+.bulk { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; background: #fafafa; }
 .bulk[open] { padding: 0 12px 12px; }
 .bulk summary {
   min-height: 44px;
@@ -254,13 +259,26 @@ input[type="date"] {
 .filter input:checked + .mark::before { transform: translateX(15px); }
 .checklist-controls { justify-content: space-between; padding: 6px 12px; }
 .checklist-controls .danger { padding-inline: 10px; font-size: 13px; }
-.record-group:empty { display: none; }
 .record-group + .record-group { margin-top: 18px; }
-.record-group h3 {
-  margin: 0 0 9px;
-  padding: 1px 0 1px 10px;
-  border-inline-start: 3px solid #aaa;
-  color: var(--ink);
+.section-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--input-line);
+  border-radius: 10px;
+  background: var(--soft);
+}
+.section-heading h3 { margin: 0; }
+.section-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .record-item {
   padding: 10px 13px 12px;
@@ -365,9 +383,15 @@ html:has(.record-progress) { scroll-padding-top: calc(4.75rem + env(safe-area-in
   transition: transform 200ms ease-out;
 }
 
-.output-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .report-actions { margin-top: 20px; }
-.report-actions .primary { grid-column: 1 / -1; }
+.report-actions .primary { width: 100%; }
+.report-actions .primary[data-task-blocked] {
+  border-color: var(--line);
+  background: var(--soft);
+  color: var(--muted);
+  opacity: 1;
+}
+.report-requirement:empty { display: none; }
 
 .file { position: relative; display: inline-flex; align-items: center; }
 .file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
@@ -495,8 +519,6 @@ dialog::backdrop { background: #00000080; }
 @keyframes photo-sheet-in {
   from { transform: translateY(22px); opacity: .8; }
 }
-#print { display: none; }
-
 .checklist-page .tool-nav {
   border-top-color: var(--line);
   box-shadow: 0 -2px 12px #00000014;
@@ -518,8 +540,6 @@ dialog::backdrop { background: #00000080; }
   main { padding-top: 16px; }
   .card { padding-inline: 13px; }
   .list-toolbar { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .output-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .report-actions button:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 370px) {
   .metadata { grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -534,28 +554,6 @@ dialog::backdrop { background: #00000080; }
   button[data-task-complete]::before, .record-progress [data-stage="complete"] .progress-rate::before { animation: none; }
 }
 
-@page { size: A4; margin: 15mm; }
 @media print {
-  :root, body { background: #fff; color: #000; }
-  body { padding: 0; }
-  .print-record #screen, .notices, dialog, .tool-nav { display: none !important; }
-  .print-record #print { display: block; max-width: none; padding: 0; }
-  #print h1 { font-size: 20pt; margin: 0 0 12pt; }
-  #print h2 { margin: 12pt 0 7pt; font-size: 13pt; break-after: avoid; }
-  #print p { white-space: pre-wrap; }
-  .print-report-label { font-size: 10pt; font-weight: 700; }
-  .print-summary { font-weight: 700; margin-top: 12pt; }
-  .print-item { position: relative; padding-left: 18pt; margin-bottom: 7pt; break-inside: avoid; }
-  .print-item p { margin: 0; }
-  .print-check { position: absolute; left: 0; top: .22em; width: 1em; height: 1em; border: 1px solid; text-align: center; line-height: 1; }
-  .print-note { font-size: 10pt; }
-  .print-photos {
-    display: flex;
-    gap: 8pt;
-    padding-left: 18pt;
-    margin: 4pt 0 9pt;
-    break-inside: avoid;
-  }
-  .print-photos img { width: calc((100% - 8pt) / 2); height: 42mm; object-fit: contain; background: #edf2f9; }
-  .print-photos[data-columns="1"] img { width: 100%; height: 65mm; }
+  .notices, dialog { display: none !important; }
 }

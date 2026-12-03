@@ -15,7 +15,7 @@ const coreMatch = workerSource.match(/const CORE=\[([\s\S]*?)\];/);
 assert(coreMatch, 'Worker must declare its static CORE assets');
 const core = [...coreMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
 assert(core.includes('./inventory/store.js') && core.includes('./settings/'));
-for (const asset of ['./checklist/', './checklist/app.js?v=20', './checklist/store.js?v=13', './checklist/photos.js', './checklist/pdf.js?v=13', './checklist/style.css?v=20']) {
+for (const asset of ['./checklist/', './checklist/app.js?v=21', './checklist/store.js?v=13', './checklist/photos.js', './checklist/pdf.js?v=21', './checklist/style.css?v=21']) {
   assert(core.includes(asset), 'Precache must include ' + asset);
 }
 assert(!/\bskipWaiting\s*\(/.test(workerSource), 'Test must exercise the normal waiting-worker lifecycle');
@@ -144,14 +144,18 @@ async function offlineChecklist(page, base) {
   await page.goto(base + 'checklist/');
   await page.getByRole('button', { name: '＋ 新規作成' }).click();
   await page.getByRole('textbox', { name: 'タイトル' }).fill('オフラインの施工確認');
+  await page.getByRole('button', { name: '＋ 区分を追加' }).click();
+  await page.getByRole('textbox', { name: '区分名' }).fill('作業後の確認');
   await page.getByRole('button', { name: '＋ 項目' }).click();
   await page.getByRole('textbox', { name: '項目名' }).fill('動作確認');
   await page.getByRole('button', { name: '実施記録を開く' }).click();
+  assert(await page.getByRole('button', { name: '報告書PDFを作成' }).isDisabled());
   await page.getByRole('checkbox', { name: '動作確認' }).check();
   await page.getByRole('textbox', { name: '動作確認 の備考' }).fill('記録テスト');
   await page.getByLabel('動作確認 の写真を追加').setInputFiles(path.join(__dirname, 'barcode-fixtures/ean13.png'));
   await page.getByRole('button', { name: '写真1を拡大' }).waitFor();
   await page.reload({ waitUntil: 'load' });
+  assert(await page.getByRole('heading', { name: '作業後の確認' }).isVisible());
   assert(await page.getByRole('checkbox', { name: '動作確認' }).isChecked());
   assert.equal(await page.getByRole('textbox', { name: '動作確認 の備考' }).inputValue(), '記録テスト');
   await page.getByRole('button', { name: '写真1を拡大' }).waitFor();
@@ -215,7 +219,9 @@ async function offlineChecklist(page, base) {
         await offlineChecklist(page, server.base);
         const allBeforeUpdate = await backup(page, server.base);
         assert.deepEqual(allBeforeUpdate.inventory, beforeUpdate);
-        assert.equal(allBeforeUpdate.checklists.lists[0].items[0].note, '記録テスト');
+        const [section, item] = allBeforeUpdate.checklists.lists[0].items;
+        assert.equal(section.text, '作業後の確認');
+        assert.equal(item.note, '記録テスト');
         assert.equal(allBeforeUpdate.checklists.photos.length, 1);
         assert.deepEqual(allBeforeUpdate.calculator.rating, [1, 2, 3, 4, 5]);
         assert(allBeforeUpdate.photoDraft.pairs[0].photo.startsWith('data:image/png;base64,'));

@@ -106,8 +106,8 @@ async function openRecord(page, name = title, action = '開く') {
     await text(page, 'タイトル').fill(title);
     await text(page, '対象名').fill('架空車両・確認用');
     await page.getByLabel('実施日').fill('2026-12-03');
-    await btn(page, '＋ 見出し').click();
-    await text(page, 'セクション見出し').fill('取付後の確認');
+    await btn(page, '＋ 区分を追加').click();
+    await text(page, '区分名').fill('取付後の確認');
     await page.locator('summary', { hasText: '複数行から一括追加' }).click();
     await text(page, '追加する項目').fill(wiring + '\n' + playback);
     await btn(page, '入力した行を追加').click();
@@ -143,7 +143,7 @@ async function openRecord(page, name = title, action = '開く') {
     assert((await page.locator('#toast').textContent()).includes('1枚を読み込めませんでした'));
     await last.getByLabel(playback + ' の写真を追加').setInputFiles(photos.slice(16, total));
     await thumbnails(last, 3);
-    assert.equal(await page.locator('.record-group h3 + .record-item').count(), 1);
+    assert.equal(await page.getByRole('region', { name: '取付後の確認' }).locator('.record-item').count(), 2);
     await page.getByRole('checkbox', { name: wiring, exact: true }).check();
     await text(page, wiring + ' の備考').fill('電源とアースの接続を撮影済み。');
     const originalState = await local(page);
@@ -181,6 +181,9 @@ async function openRecord(page, name = title, action = '開く') {
 
     await page.getByRole('checkbox', { name: '未完了のみ表示' }).check();
     assert.equal(await first.isVisible(), false);
+    assert(await btn(page, '報告書PDFを作成').isDisabled());
+    await lastCheck.check();
+    assert.equal(await last.isVisible(), false);
     const completePdf = btn(page, 'PDFを作成しました');
     const [pdf] = await Promise.all([
       download(page, btn(page, '報告書PDFを作成')),
@@ -191,23 +194,7 @@ async function openRecord(page, name = title, action = '開く') {
     assert(bytes.startsWith('%PDF-1.4'));
     assert(Number(bytes.match(/\/Type \/Pages \/Count (\d+)/)?.[1]) >= 3, 'All photo rows span multiple report pages');
     if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'photo-report.pdf'));
-    await page.evaluate(() => {
-      window.print = () => {
-        document.body.dataset.reportPrinted = 'yes';
-        window.dispatchEvent(new Event('beforeprint'));
-      };
-    });
-    await btn(page, '印刷').click();
-    await page.waitForFunction(() => document.body.dataset.reportPrinted === 'yes');
-    assert.equal(await page.locator('#print img').count(), total, 'Print includes every photo while incomplete-only is on');
-    assert((await page.locator('#print').textContent()).includes('電源とアースの接続を撮影済み。'));
-    if (outputDir && !safari) await page.pdf({ path: path.join(outputDir, 'photo-print.pdf'), preferCSSPageSize: true });
-
-    await btn(page, 'テンプレートに保存').click();
-    const template = (await local(page)).find(list => list.template);
-    assert(template.items.every(item => !item.photos?.length), 'Photos stay with the original job');
     await btn(page, '‹ 一覧へ').click();
-    await btn(page, '実施記録').click();
     await openRecord(page, title, '複製');
     assert.equal((await local(page)).find(list => list.title.endsWith('（コピー）')).items[1].photos.length, 16);
     await btn(page, '‹ 一覧へ').click();
@@ -252,7 +239,7 @@ async function openRecord(page, name = title, action = '開く') {
     assert.deepEqual(restored.checklists.photos.map(photo => photo.jpeg), dedicated.photos.map(photo => photo.jpeg));
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
-    console.log('PASS: 19 attached photos, multi-pick and repeat, reload, preview/delete/undo, grouped report/print, template, and both backups');
+    console.log('PASS: 19 attached photos, multi-pick and repeat, reload, preview/delete/undo, gated grouped PDF and both backups');
   } finally {
     await browser.close();
   }

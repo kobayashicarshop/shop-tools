@@ -2,7 +2,7 @@ import {
   CHECKLIST_KEY, exportChecklists, readAttachedPhotos, readLists, releasePhotos, replaceChecklists,
   tidyPhotos, validateChecklistBackup, writeLists
 } from './store.js?v=13';
-import { createPdf } from './pdf.js?v=13';
+import { createPdf } from './pdf.js?v=21';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 
 const $ = id => document.getElementById(id);
@@ -11,8 +11,6 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const pending = new Map();
 const undoActions = [];
 const photoUrls = new Map();
-let printUrls = new Map();
-let preparedPrint = false;
 let photoWrite;
 let lists = [];
 let tab = 'record';
@@ -287,8 +285,25 @@ function titleOf(list) {
   return list.title.trim() || (list.template ? '無題のテンプレート' : '無題のチェックリスト');
 }
 
-function itemsOf(list) {
-  return list.items.filter(item => item.text.trim() || (!item.section && (item.note.trim() || item.photos?.length)));
+function isCheckItem(item) {
+  return !item.section && (item.text.trim() || item.note.trim() || item.photos?.length);
+}
+
+function groupItems(items) {
+  const groups = [{ section: null, items: [] }];
+  for (const item of items) {
+    if (item.section) groups.push({ section: item, items: [] });
+    else groups.at(-1).items.push(item);
+  }
+  return groups;
+}
+
+function recordGroups(list) {
+  return groupItems(list.items.filter(item => item.section || isCheckItem(item))).filter(group => group.items.length);
+}
+
+function sectionTitle(section) {
+  return section.text.trim() || '無題の区分';
 }
 
 function itemText(item) {
@@ -296,13 +311,19 @@ function itemText(item) {
 }
 
 function measure(list) {
-  const items = itemsOf(list).filter(item => !item.section);
+  const items = list.items.filter(isCheckItem);
   const total = items.length;
   const done = items.filter(item => item.done).length;
   const rounded = total ? Math.round(done / total * 100) : 0;
   const percent = done < total ? Math.min(99, rounded) : rounded;
   const count = done + ' / ' + total + ' 項目完了';
   return { total, done, percent, count, text: count + '（' + percent + '%）' };
+}
+
+function reportBlockReason({ total, done }) {
+  if (!total) return 'チェック項目を追加すると、報告書を作成できます。';
+  if (done < total) return '残り' + (total - done) + '項目。すべてチェックすると報告書を作成できます。';
+  return '';
 }
 
 function progress() {
@@ -357,13 +378,12 @@ function copyList(id, kind) {
     if (kind === 'duplicate') {
       copy.title = titleOf(source) + '（コピー）';
     } else {
-      copy.template = kind === 'template';
+      copy.template = false;
       copy.target = '';
-      copy.date = copy.template ? '' : today();
+      copy.date = today();
       copy.items.forEach(item => {
         item.done = false;
         delete item.photos;
-        if (copy.template) item.note = '';
       });
     }
     current.push(copy);
@@ -372,7 +392,7 @@ function copyList(id, kind) {
   if (!ok) return;
   query = '';
   open(list.template || kind === 'duplicate' ? 'edit' : 'record', list.id);
-  notify(kind === 'template' ? 'テンプレートを保存しました' : '作成しました');
+  notify('作成しました');
 }
 
 function deleteList(id) {
@@ -465,7 +485,7 @@ function renderList() {
 }
 
 function recordFields(list) {
-  const target = input(list.target, 'text', '車両名・案件名など');
+  const target = input(list.target, 'text', '案件名・場所など');
   const date = input(list.date, 'date');
   bindField(target, list.id, 'target');
   bindField(date, list.id, 'date');
@@ -474,13 +494,13 @@ function recordFields(list) {
 
 function renderEditor(initial) {
   const id = initial.id;
-  const title = input(initial.title, 'text', '例：ドライブレコーダー取付後の確認');
+  const title = input(initial.title, 'text', '例：作業完了チェック');
   const description = area(initial.description, 2);
   bindField(title, id, 'title');
   bindField(description, id, 'description');
 
   const entries = node('div', undefined, 'editor-entries');
-  const bulk = area('', 4, '1行に1項目');
+  const bulkPanels = new Map();
   const listButton = button('‹ 一覧へ', () => open());
   const actions = container('div', 'row top-actions', listButton);
   if (!initial.template) actions.append(button('実施記録を開く', () => open('record', id), 'primary'));
@@ -494,47 +514,92 @@ function renderEditor(initial) {
     const list = lists.find(list => list.id === id);
     if (!list) { open(); return; }
     entries.replaceChildren();
-    if (!list.items.length) entries.append(node('p', '項目または見出しを追加してください。', 'hint'));
-    list.items.forEach((item, index) => {
-      const name = input(item.text);
-      bindField(name, id, 'text', item.id);
-      const up = button('↑', () => moveItem(item.id, -1));
-      up.setAttribute('aria-label', '上へ移動');
-      up.disabled = index === 0;
-      const down = button('↓', () => moveItem(item.id, 1));
-      down.setAttribute('aria-label', '下へ移動');
-      down.disabled = index === list.items.length - 1;
-      const content = container('div', 'editor-entry', field(item.section ? 'セクション見出し' : '項目名', name));
-      if (item.section) content.classList.add('editor-section');
-      if (!item.section) {
-        const note = area(item.note, 1);
-        bindField(note, id, 'note', item.id);
-        content.append(field('備考', note));
+    const groups = groupItems(list.items);
+    const positions = new Map(list.items.map((item, index) => [item.id, index]));
+    let focus;
+    groups.forEach(({ section, items }, groupIndex) => {
+      if (!section && !items.length && groups.length > 1) return;
+      const block = node('div', undefined, 'editor-group');
+      if (section) {
+        const name = input(section.text, 'text', '例：作業前の確認');
+        bindField(name, id, 'text', section.id);
+        block.append(container('div', 'editor-entry editor-section', field('区分名', name),
+          container('div', 'row item-actions',
+            moveButton(section, -1, groupIndex > 1), moveButton(section, 1, groupIndex < groups.length - 1),
+            button('見出しを削除', () => deleteItem(section.id), 'danger'))));
+        if (section.id === focusId) focus = name;
+      } else if (groups.length > 1) {
+        block.append(node('h3', '見出しなし'));
       }
-      content.append(container('div', 'row item-actions', up, down,
-        button('削除', () => deleteItem(item.id), 'danger')));
-      entries.append(content);
-      if (item.id === focusId) name.focus();
+
+      for (const item of items) {
+        const index = positions.get(item.id);
+        const name = input(item.text);
+        const note = area(item.note, 1);
+        bindField(name, id, 'text', item.id);
+        bindField(note, id, 'note', item.id);
+        block.append(container('div', 'editor-entry editor-item', field('項目名', name), field('備考', note),
+          container('div', 'row item-actions',
+            moveButton(item, -1, index > 0), moveButton(item, 1, index < list.items.length - 1),
+            button('ここから区分', () => addOne(true, all => all.indexOf(getById(all, item.id)))),
+            button('削除', () => deleteItem(item.id), 'danger'))));
+        if (item.id === focusId) focus = name;
+      }
+
+      const end = all => {
+        const start = section ? all.indexOf(getById(all, section.id)) + 1 : 0;
+        const next = all.findIndex((item, index) => index >= start && item.section);
+        return next < 0 ? all.length : next;
+      };
+      block.append(container('div', 'row', button('＋ 項目', () => addOne(false, end), 'accent')),
+        groupBulk(section?.id, end));
+      entries.append(block);
     });
+    focus?.focus();
   }
 
-  function addItems(items, focusId) {
-    if (!updateList(id, list => list.items.push(...items)).ok) return false;
+  function groupBulk(sectionId, insertAt) {
+    if (!bulkPanels.has(sectionId)) {
+      const bulk = area('', 4, '1行に1項目');
+      const panel = container('details', 'bulk',
+        node('summary', '複数行から一括追加'), field('追加する項目', bulk),
+        button('入力した行を追加', () => {
+          const lines = bulk.value.split(/\r\n|\r|\n/).map(line => line.trim()).filter(Boolean);
+          if (lines.length && addItems(lines.map(line => newItem(line)), insertAt)) bulk.value = '';
+        }));
+      bulkPanels.set(sectionId, panel);
+    }
+    return bulkPanels.get(sectionId);
+  }
+  function moveButton(item, direction, enabled) {
+    const up = direction < 0;
+    const control = button(up ? '↑' : '↓', () => moveItem(item.id, direction));
+    control.setAttribute('aria-label', (item.section ? '区分を' : '') + (up ? '上へ移動' : '下へ移動'));
+    control.disabled = !enabled;
+    return control;
+  }
+  function addItems(items, insertAt, focusId) {
+    if (!updateList(id, list => list.items.splice(insertAt(list.items), 0, ...items)).ok) return false;
     drawItems(focusId);
     saveNotice();
     return true;
   }
-  function addOne(section) {
+  function addOne(section, insertAt) {
     const item = newItem('', section);
-    addItems([item], item.id);
-  }
-  function addBulk() {
-    const lines = bulk.value.split(/\r\n|\r|\n/).map(line => line.trim()).filter(Boolean);
-    if (lines.length && addItems(lines.map(line => newItem(line)))) bulk.value = '';
+    addItems([item], insertAt, item.id);
   }
   function moveItem(itemId, direction) {
     if (updateList(id, list => {
       const item = getById(list.items, itemId);
+      if (item.section) {
+        const [ungrouped, ...sections] = groupItems(list.items);
+        const index = sections.findIndex(group => group.section.id === itemId);
+        const next = index + direction;
+        if (next < 0 || next >= sections.length) return;
+        [sections[index], sections[next]] = [sections[next], sections[index]];
+        list.items = [...ungrouped.items, ...sections.flatMap(group => [group.section, ...group.items])];
+        return;
+      }
       const index = list.items.indexOf(item);
       const next = index + direction;
       if (next < 0 || next >= list.items.length) return;
@@ -568,10 +633,10 @@ function renderEditor(initial) {
     }, () => releasePhotos(result.item.photos));
   }
 
-  const add = container('div', 'row', button('＋ 項目', () => addOne(false), 'accent'), button('＋ 見出し', () => addOne(true)));
-  const bulkPanel = container('details', 'bulk',
-    node('summary', '複数行から一括追加'), field('追加する項目', bulk), button('入力した行を追加', addBulk));
-  app.append(actions, top, container('section', 'card', node('h2', '項目'), entries, add, bulkPanel));
+  const addSection = button('＋ 区分を追加', () => addOne(true, items => items.length));
+  const structure = container('section', 'card',
+    container('div', 'row editor-heading', node('h2', '項目と区分'), addSection), entries);
+  app.append(actions, top, structure);
   drawItems();
 }
 
@@ -744,13 +809,23 @@ function renderRecord(initial) {
   }, 'danger');
   const empty = container('div', 'card empty-card', node('p', undefined, 'hint'));
   const groups = [];
-  let group = addGroup();
   const entries = new Map();
-  for (const item of itemsOf(initial)) {
-    if (item.section) {
-      group = addGroup(item.text);
-      continue;
+  for (const { section, items } of recordGroups(initial)) {
+    const element = node('section', undefined, 'record-group');
+    let count;
+    if (section) {
+      const title = node('h3', sectionTitle(section));
+      title.id = 'record-section-' + groups.length;
+      count = node('span', undefined, 'section-count');
+      element.setAttribute('aria-labelledby', title.id);
+      element.append(container('header', 'section-heading', title, count));
     }
+    groups.push({ element, count, ids: items.map(item => item.id) });
+    for (const item of items) element.append(recordItem(item));
+    sections.append(element);
+  }
+
+  function recordItem(item) {
     const text = itemText(item);
     const { control, label } = checkbox(item.done, text);
     const complete = node('span', '完了', 'item-state');
@@ -764,8 +839,6 @@ function renderRecord(initial) {
     noteField.classList.add('record-note');
     const entry = container('div', 'record-item', label, noteField, photoPanel(id, item));
     entries.set(item.id, { entry, control, complete });
-    group.ids.push(item.id);
-    group.element.append(entry);
     control.addEventListener('change', () => {
       const before = initialItemState(item.id);
       const checked = control.checked;
@@ -776,15 +849,7 @@ function renderRecord(initial) {
         saveNotice();
       } else control.checked = before;
     });
-  }
-
-  function addGroup(text) {
-    const element = node('div', undefined, 'record-group');
-    if (text) element.append(node('h3', text));
-    sections.append(element);
-    const group = { element, ids: [] };
-    groups.push(group);
-    return group;
+    return entry;
   }
   function initialItemState(itemId) {
     return selectedList()?.items.find(item => item.id === itemId)?.done ?? false;
@@ -803,9 +868,14 @@ function renderRecord(initial) {
     const states = new Map(list.items.map(item => [item.id, item.done]));
     reset.disabled = !done;
     only.disabled = !total;
+    const blocked = reportBlockReason({ total, done });
+    pdfButton.toggleAttribute('data-task-blocked', !!blocked);
+    syncTask(pdfButton);
+    if (reportHint.textContent !== blocked) reportHint.textContent = blocked;
     let visible = 0;
     for (const group of groups) {
       let groupVisible = 0;
+      let groupDone = 0;
       for (const itemId of group.ids) {
         const item = entries.get(itemId);
         const checked = states.get(itemId);
@@ -814,8 +884,10 @@ function renderRecord(initial) {
         item.entry.classList.toggle('is-done', !!checked);
         item.entry.hidden = checked === undefined || (only.checked && checked);
         if (!item.entry.hidden) groupVisible++;
+        if (checked) groupDone++;
       }
-      group.element.hidden = only.checked && groupVisible === 0;
+      group.element.hidden = groupVisible === 0;
+      if (group.count) group.count.textContent = groupDone + ' / ' + group.ids.length + ' 完了';
       visible += groupVisible;
     }
     empty.hidden = visible > 0;
@@ -824,14 +896,14 @@ function renderRecord(initial) {
 
   only.addEventListener('change', updateChecks);
   const reportTitle = heading('作業報告書');
-  const report = container('section', 'card report-actions', reportTitle,
-    container('div', 'row output-actions',
-      taskButton('報告書PDFを作成', exportPdf, {
-        workingLabel: 'PDFを作成中…', className: 'primary', completeLabel: 'PDFを作成しました'
-      }),
-      taskButton('印刷', printReport, { workingLabel: '印刷' }),
-      taskButton('テキストをコピー', copyText, { workingLabel: 'コピー中…' }),
-      button('テンプレートに保存', () => copyList(id, 'template'))));
+  const pdfButton = taskButton('報告書PDFを作成', () => exportPdf(id), {
+    workingLabel: 'PDFを作成中…', className: 'primary', completeLabel: 'PDFを作成しました'
+  });
+  const reportHint = node('p', '', 'hint report-requirement');
+  reportHint.id = 'report-requirement';
+  reportHint.setAttribute('role', 'status');
+  pdfButton.setAttribute('aria-describedby', reportHint.id);
+  const report = container('section', 'card report-actions', reportTitle, reportHint, pdfButton);
   const jumpToReport = button('報告書へ', () => {
     const behavior = reduceMotion.matches ? 'auto' : 'smooth';
     report.scrollIntoView({ behavior, block: 'start' });
@@ -848,94 +920,12 @@ function renderRecord(initial) {
   updateChecks();
 }
 
-function documentData() {
-  lists = readLists();
-  const list = selectedList();
-  if (!list) throw new Error('対象の実施記録が見つかりません。');
-  return {
-    title: titleOf(list),
-    description: list.description,
-    metadata: [
-      list.target.trim() && '対象名：' + list.target,
-      list.date && '実施日：' + list.date
-    ].filter(Boolean),
-    summary: measure(list).text,
-    items: itemsOf(list).map(item => ({ ...item, text: itemText(item) }))
-  };
+function syncTask(control) {
+  control.disabled = busy || control.hasAttribute('data-task-complete') || control.hasAttribute('data-task-blocked');
 }
-
-function clearPrint() {
-  preparedPrint = false;
-  clearPhotoUrls(printUrls);
-  $('print').replaceChildren();
-  document.body.classList.remove('print-record');
-}
-
-function fillPrint({ title, description, metadata, summary, items }, urls) {
-  const output = $('print');
-  output.replaceChildren();
-  output.append(node('p', '作業報告書', 'print-report-label'), node('h1', title));
-  metadata.forEach(line => output.append(node('p', line)));
-  if (description) output.append(node('p', description));
-  output.append(node('p', summary, 'print-summary'));
-  for (const item of items) {
-    if (item.section) {
-      output.append(node('h2', item.text));
-      continue;
-    }
-    const entry = container('div', 'print-item',
-      node('p', item.text, 'print-item-text'), node('span', item.done ? '✓' : '', 'print-check'));
-    if (item.note) entry.append(node('p', '備考：' + item.note, 'print-note'));
-    output.append(entry);
-    const photoIds = item.photos ?? [];
-    const columns = photoIds.length === 1 ? 1 : 2;
-    for (let index = 0; index < photoIds.length; index += columns) {
-      const row = node('div', undefined, 'print-photos');
-      row.dataset.columns = columns;
-      for (const id of photoIds.slice(index, index + columns)) {
-        if (urls.has(id)) {
-          const image = node('img');
-          image.alt = item.text + 'の添付写真';
-          image.src = urls.get(id);
-          row.append(image);
-        } else {
-          row.append(node('p', '読み込めなかった写真'));
-        }
-      }
-      output.append(row);
-    }
-  }
-  document.body.classList.add('print-record');
-}
-
-async function printReport() {
-  clearPrint();
-  const data = documentData();
-  const files = await readAttachedPhotos(data.items);
-  printUrls = new Map([...files].map(([id, blob]) => [id, URL.createObjectURL(blob)]));
-  try {
-    fillPrint(data, printUrls);
-    await Promise.all([...$('print').querySelectorAll('img')].map(image => image.decode()));
-    preparedPrint = true;
-    window.print();
-  } catch (error) {
-    clearPrint();
-    throw error;
-  }
-}
-
-window.addEventListener('beforeprint', () => {
-  if (preparedPrint) return;
-  clearPrint();
-  if (view !== 'record' || !flushFields()) return;
-  try { fillPrint(documentData(), photoUrls); } catch (error) { showError(error.message); }
-});
-window.addEventListener('afterprint', clearPrint);
 
 function syncBusy() {
-  document.querySelectorAll('[data-task]').forEach(control => {
-    control.disabled = busy || control.hasAttribute('data-task-complete');
-  });
+  document.querySelectorAll('[data-task]').forEach(syncTask);
 }
 
 async function runTask(action, control, workingLabel) {
@@ -993,31 +983,31 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-async function exportPdf() {
-  const data = documentData();
-  const title = data.title.replace(/[\x00-\x1f\\/:*?"<>|]+/g, '_').slice(0, 80);
-  const pdf = await createPdf(data, await readAttachedPhotos(data.items));
-  download(pdf, title + '_報告書.pdf');
-  notify('報告書PDFを作成しました');
+function completedRecord(id) {
+  const list = getById(readLists(), id);
+  const status = measure(list);
+  const reason = reportBlockReason(status);
+  if (reason) throw new Error(reason);
+  return { list, summary: status.text };
 }
 
-async function copyText() {
-  const { title, metadata, summary, description, items } = documentData();
-  const text = [
-    title, ...metadata, description, summary,
-    ...items.flatMap(item => item.section ? ['【' + item.text + '】']
-      : [(item.done ? '☑ ' : '☐ ') + item.text, item.note && '備考：' + item.note,
-        item.photos?.length && '写真：' + item.photos.length + '枚'])
-  ].filter(Boolean).join('\n');
-  try {
-    await navigator.clipboard.writeText(text);
-    notify('コピーしました');
-  } catch {
-    $('copy-text').value = text;
-    $('copy-dialog').showModal();
-    $('copy-text').focus();
-    $('copy-text').select();
-  }
+async function exportPdf(id) {
+  const { list, summary } = completedRecord(id);
+  const title = titleOf(list);
+  const groups = recordGroups(list).map(({ section, items }) => ({
+    title: section ? sectionTitle(section) : '',
+    items: items.map(item => ({ ...item, text: itemText(item) }))
+  }));
+  const metadata = [
+    list.target.trim() && '対象名：' + list.target,
+    list.date && '実施日：' + list.date
+  ].filter(Boolean);
+  const files = await readAttachedPhotos(groups.flatMap(group => group.items));
+  const pdf = await createPdf({ title, description: list.description, metadata, summary, groups }, files);
+  completedRecord(id);
+  const filename = title.replace(/[\x00-\x1f\\/:*?"<>|]+/g, '_').slice(0, 80);
+  download(pdf, filename + '_報告書.pdf');
+  notify('報告書PDFを作成しました');
 }
 
 $('export').onclick = () => runTask(async () => {

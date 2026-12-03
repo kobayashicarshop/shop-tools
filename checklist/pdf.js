@@ -61,7 +61,7 @@ function imagePdf(images) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-export async function createPdf({ title, description, metadata, summary, items }, files) {
+export async function createPdf({ title, description, metadata, summary, groups }, files) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -78,7 +78,7 @@ export async function createPdf({ title, description, metadata, summary, items }
   }
   async function finishPage() {
     ctx.font = '22px ' + FONT;
-    ctx.fillStyle = '#55657a';
+    ctx.fillStyle = '#5e5e5e';
     ctx.textAlign = 'right';
     ctx.fillText(String(images.length + 1), WIDTH - MARGIN, HEIGHT - 62);
     const image = await new Promise((resolve, reject) => {
@@ -86,20 +86,26 @@ export async function createPdf({ title, description, metadata, summary, items }
     });
     images.push(image);
   }
-  async function textBlock(text, { size = 30, bold = false, indent = 0, gap = 10, checked } = {}) {
+  async function textBlock(text, { size = 30, bold = false, indent = 0, gap = 10, checked, keepWithNext = 0 } = {}) {
     const font = (bold ? '700 ' : '') + size + 'px ' + FONT;
     const lineHeight = Math.ceil(size * 1.45);
     ctx.font = font;
+    let lines = wrapText(ctx, text, WIDTH - MARGIN * 2 - indent);
+    if (keepWithNext) {
+      lines = [...lines];
+      const height = lines.length * lineHeight + gap + keepWithNext;
+      if (height <= HEIGHT - MARGIN * 2 && await ensureRoom(height)) ctx.font = font;
+    }
     let first = true;
-    for (const line of wrapText(ctx, text, WIDTH - MARGIN * 2 - indent)) {
+    for (const line of lines) {
       if (y + lineHeight > HEIGHT - MARGIN) {
         await finishPage();
         startPage();
         ctx.font = font;
       }
-      ctx.fillStyle = '#19314d';
+      ctx.fillStyle = '#222';
       if (first && typeof checked === 'boolean') {
-        ctx.strokeStyle = '#285fbb';
+        ctx.strokeStyle = '#303030';
         ctx.lineWidth = 3;
         ctx.strokeRect(MARGIN + 2, y + 6, 25, 25);
         if (checked) {
@@ -141,7 +147,7 @@ export async function createPdf({ title, description, metadata, summary, items }
         const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
         const w = image.naturalWidth * scale;
         const h = image.naturalHeight * scale;
-        ctx.fillStyle = '#f2f5f9';
+        ctx.fillStyle = '#f5f5f5';
         ctx.fillRect(x, y, width, height);
         ctx.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
       })));
@@ -156,11 +162,12 @@ export async function createPdf({ title, description, metadata, summary, items }
     for (const line of metadata) await textBlock(line, { size: 25, gap: 4 });
     if (description) await textBlock(description, { size: 27 });
     await textBlock(summary, { bold: true, gap: 24 });
-    for (const item of items) {
-      if (item.section) {
-        await ensureRoom(106);
-        await textBlock(item.text, { size: 34, bold: true });
-      } else {
+    for (const group of groups) {
+      if (group.title) {
+        y += 12;
+        await textBlock(group.title, { size: 34, bold: true, gap: 12, keepWithNext: 54 });
+      }
+      for (const item of group.items) {
         await ensureRoom(54);
         await textBlock(item.text, { indent: 46, checked: item.done, gap: item.note ? 3 : 12 });
         if (item.note) await textBlock('備考：' + item.note, { size: 25, indent: 46, gap: 15 });

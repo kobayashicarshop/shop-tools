@@ -51,10 +51,6 @@ async function checkLayout(page) {
 (async () => {
   const browser = await (safari ? webkit : chromium).launch({ headless: true });
   const context = await browser.newContext({ ...device, acceptDownloads: true, locale: 'ja-JP' });
-  if (!safari) await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
-  else await context.addInitScript(() => {
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('Copy unavailable')) } });
-  });
   const page = await context.newPage();
   const errors = [];
   const requests = [];
@@ -72,7 +68,11 @@ async function checkLayout(page) {
   const toast = page.locator('#toast');
   const label = '取付後の確認';
   const cfg = 'ドラレコ（架空車両）';
-  const entry = page.locator('.editor-entry');
+  const entry = page.locator('.editor-item');
+  const editorGroup = page.locator('.editor-group');
+  const pdfButton = button('報告書PDFを作成');
+  const reportHint = page.locator('#report-requirement');
+  const group = name => page.getByRole('region', { name, exact: true });
   try {
     await page.goto(base + '/');
     await page.getByRole('link', { name: 'チェックリスト', exact: true }).click();
@@ -83,18 +83,38 @@ async function checkLayout(page) {
     await text('説明').fill('作業後に動作を確認\n記録用の説明');
     await text('対象名').fill(cfg);
     await page.getByLabel('実施日').fill('2026-11-30');
-    await button('＋ 見出し').click();
-    await text('セクション見出し').fill('作業後');
+    await button('実施記録を開く').click();
+    assert(await pdfButton.isDisabled(), 'An empty record cannot produce a PDF');
+    assert((await reportHint.textContent()).includes('チェック項目を追加'));
+    await button('編集').click();
+    await button('＋ 区分を追加').click();
+    await text('区分名').fill('動作の確認');
     await page.locator('summary', { hasText: '複数行から一括追加' }).click();
     await text('追加する項目').fill(' ＧＰＳの動作\n\n 写真を撮影 \n');
     await button('入力した行を追加').click();
-    await entry.nth(2).getByRole('button', { name: '上へ移動' }).click();
+    await entry.nth(1).getByRole('button', { name: '上へ移動' }).click();
     await button('＋ 項目').click();
     await text('項目名').last().fill('配線の固定');
     await entry.last().getByRole('button', { name: '削除' }).click();
     assert.equal(await text('項目名').count(), 2);
     await undo.click();
     assert.equal(await text('項目名').last().inputValue(), '配線の固定');
+    await entry.last().getByRole('button', { name: 'ここから区分' }).click();
+    await text('区分名').last().fill('最終確認');
+    await editorGroup.last().getByRole('button', { name: '区分を上へ移動' }).click();
+    assert.equal(await text('区分名').first().inputValue(), '最終確認');
+    assert.equal(await text('項目名').first().inputValue(), '配線の固定', 'Reordering a section moves its items');
+    await editorGroup.first().getByRole('button', { name: '区分を下へ移動' }).click();
+    await editorGroup.last().getByRole('button', { name: '見出しを削除' }).click();
+    assert.equal(await editorGroup.count(), 1);
+    assert.equal(await text('項目名').count(), 3, 'Removing a heading does not delete its items');
+    await undo.click();
+    assert.equal(await editorGroup.count(), 2);
+    const firstEditorGroup = editorGroup.first();
+    await firstEditorGroup.getByRole('textbox', { name: '追加する項目' }).fill('補足の確認');
+    await firstEditorGroup.getByRole('button', { name: '入力した行を追加' }).click();
+    assert.equal(await firstEditorGroup.getByRole('textbox', { name: '項目名' }).last().inputValue(), '補足の確認');
+    await firstEditorGroup.getByRole('button', { name: '削除', exact: true }).last().click();
     await page.reload();
     assert.equal(await text('タイトル').inputValue(), label, 'Draft autosaves before closing the editor');
     assert.equal(await page.getByLabel('実施日').inputValue(), '2026-11-30');
@@ -103,6 +123,10 @@ async function checkLayout(page) {
     await checkLayout(page);
 
     await button('実施記録を開く').click();
+    assert(await group('動作の確認').getByRole('checkbox', { name: 'ＧＰＳの動作' }).isVisible());
+    assert(await group('最終確認').getByRole('checkbox', { name: '配線の固定' }).isVisible());
+    assert.equal(await page.locator('.report-actions button').count(), 1);
+    assert(await pdfButton.isDisabled());
     const progressColor = () => page.locator('.record-progress .progress-bar').evaluate(bar => getComputedStyle(bar).backgroundColor);
     assert.equal(await progressColor(), 'rgb(102, 102, 102)', 'No checks uses neutral gray');
     const gps = check('ＧＰＳの動作');
@@ -111,12 +135,16 @@ async function checkLayout(page) {
     assert.equal(await gps.getAttribute('data-test-stable'), 'true', 'A check does not replace the control');
     assert.equal(await page.locator('.record-item.is-done .item-state').textContent(), '完了');
     assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '33');
+    assert.equal(await group('動作の確認').locator('.section-count').textContent(), '1 / 2 完了');
+    assert((await reportHint.textContent()).includes('残り2項目'));
     assert.equal(await progressColor(), 'rgb(165, 78, 16)', 'Under half complete is orange');
     await check('写真を撮影').check();
     assert.equal(await progressColor(), 'rgb(165, 78, 16)', 'Progress stays orange until all items are checked');
     await check('配線の固定').check();
     assert.equal(await progressColor(), 'rgb(34, 115, 70)', 'All checked is green');
+    assert(await pdfButton.isEnabled());
     await check('配線の固定').uncheck();
+    assert(await pdfButton.isDisabled());
     await check('写真を撮影').uncheck();
     const note = text('ＧＰＳの動作 の備考');
     const longNote = ['現場の備考を記録', ...Array.from({ length: 75 }, (_, index) => '動作確認 ' + (index + 1))].join('\n');
@@ -133,58 +161,70 @@ async function checkLayout(page) {
     await page.keyboard.press('Space');
     assert(await check('配線の固定').evaluate(input => input === document.activeElement),
       'Completing a filtered item keeps keyboard focus near the work');
-    await check('未完了のみ表示').uncheck();
-    await check('写真を撮影').uncheck();
-    await check('未完了のみ表示').check();
+    assert(!await group('動作の確認').isVisible(), 'The filter hides a section with no remaining items');
+    assert(await pdfButton.isDisabled(), 'Filtering does not change readiness');
+    await check('配線の固定').check();
+    assert(await pdfButton.isEnabled());
 
-    const pdf = await download(page, button('報告書PDFを作成'));
+    await page.evaluate(() => {
+      const fillText = CanvasRenderingContext2D.prototype.fillText;
+      window.reportLines = [];
+      CanvasRenderingContext2D.prototype.fillText = function (value, ...args) {
+        window.reportLines.push(value);
+        fillText.call(this, value, ...args);
+      };
+    });
+    const pdf = await download(page, pdfButton);
     assert.equal(pdf.suggestedFilename(), label + '_報告書.pdf');
     const pdfBytes = fs.readFileSync(await pdf.path());
     const pdfStructure = pdfBytes.toString('latin1');
     assert(pdfStructure.startsWith('%PDF-'), 'PDF download is an actual document');
     assert(Number(pdfStructure.match(/\/Type \/Pages \/Count (\d+)/)?.[1]) > 1, 'Long notes paginate in the PDF');
     if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'checklist.pdf'));
-    await page.evaluate(() => {
-      window.print = () => {
-        document.body.dataset.printCalled = 'true';
-        window.dispatchEvent(new Event('beforeprint'));
-      };
-    });
-    await button('印刷').click();
-    assert.equal(await page.locator('body').getAttribute('data-print-called'), 'true');
-    const printText = await page.locator('#print').textContent();
-    for (const value of [cfg, '2026-11-30', 'ＧＰＳの動作', '動作確認 75', '配線の固定', '1 / 3 項目完了']) {
-      assert(printText.includes(value), 'Print includes ' + value + ' while the filter is on');
+    const reportLines = await page.evaluate(() => window.reportLines);
+    let previous = -1;
+    for (const line of ['3 / 3 項目完了（100%）', '動作の確認', '写真を撮影', 'ＧＰＳの動作', '動作確認 75', '最終確認', '配線の固定']) {
+      const index = reportLines.indexOf(line);
+      assert(index > previous, 'The grouped PDF includes ' + line + ' in order while the filter is on');
+      previous = index;
     }
-    await page.emulateMedia({ media: 'print' });
-    assert.equal(await page.locator('#print').isVisible(), true);
-    assert.equal(await page.locator('.tool-nav').isVisible(), false);
-    if (outputDir && !safari) await page.pdf({ path: path.join(outputDir, 'checklist-print.pdf'), preferCSSPageSize: true });
-    await page.emulateMedia({ media: 'screen' });
-
-    await button('テキストをコピー').click();
-    if (safari) {
-      await page.getByRole('dialog').waitFor();
-      assert((await text('チェックリストの内容').inputValue()).includes('備考：現場の備考を記録'));
-      await button('閉じる').click();
-    } else {
-      await toast.filter({ hasText: 'コピーしました' }).waitFor();
-      assert((await page.evaluate(() => navigator.clipboard.readText())).includes('☑ ＧＰＳの動作'));
-    }
+    await pdfButton.waitFor();
+    await page.evaluate(key => {
+      const records = JSON.parse(localStorage.getItem(key));
+      records[0].items.find(item => !item.section).done = false;
+      localStorage.setItem(key, JSON.stringify(records));
+    }, key);
+    const staleDownloads = [];
+    const onDownload = file => staleDownloads.push(file);
+    page.on('download', onDownload);
+    await pdfButton.click();
+    await page.getByRole('alert').filter({ hasText: '残り1項目' }).waitFor();
+    assert.deepEqual(staleDownloads, [], 'The export checks saved data again even if its view is stale');
+    page.off('download', onDownload);
+    await page.reload();
     await confirmAction(page, () => button('全チェック解除').click());
     assert(!await gps.isChecked());
     assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '0');
+    assert(await pdfButton.isDisabled());
 
-    await button('テンプレートに保存').click();
+    await button('‹ 一覧へ').click();
+    await button('テンプレート').click();
+    await button('＋ テンプレートを作成').click();
     await page.getByRole('heading', { name: 'テンプレートの編集' }).waitFor();
     assert.equal(await text('対象名').count(), 0);
-    assert.equal(await text('備考').nth(1).inputValue(), '');
+    await text('タイトル').fill(label);
+    await button('＋ 区分を追加').click();
+    await text('区分名').fill('動作の確認');
+    await page.locator('summary', { hasText: '複数行から一括追加' }).click();
+    await text('追加する項目').fill('写真を撮影\nＧＰＳの動作\n配線の固定');
+    await button('入力した行を追加').click();
     await text('備考').nth(1).fill('規定の確認手順');
     await button('‹ 一覧へ').click();
     assert.equal(await button('テンプレート').getAttribute('aria-pressed'), 'true');
     assert.equal(await card(label).count(), 1);
     await card(label).getByRole('button', { name: 'このテンプレートを使う' }).click();
     assert.equal(await text('対象名').inputValue(), '');
+    assert(await group('動作の確認').isVisible(), 'Reusing a template preserves its sections');
     assert.equal(await text('ＧＰＳの動作 の備考').inputValue(), '規定の確認手順');
     await text('対象名').fill('再利用した記録');
     await check('写真を撮影').check();
@@ -284,7 +324,7 @@ async function checkLayout(page) {
     }));
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
-    console.log('PASS: checklist editing, autosave, search, templates, progress, copy, print, PDF and dedicated/unified backup');
+    console.log('PASS: sections, editing, autosave, search, templates, progress, gated PDF and dedicated/unified backup');
   } finally {
     await browser.close();
   }
