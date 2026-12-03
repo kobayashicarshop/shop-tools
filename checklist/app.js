@@ -76,7 +76,7 @@ function checkbox(checked, text, className = '') {
   mark.setAttribute('aria-hidden', 'true');
   const caption = node('span', text, 'check-caption');
   const label = container('label', 'check ' + className, control, mark, caption);
-  return { control, caption, label };
+  return { control, label };
 }
 
 function heading(text) {
@@ -85,10 +85,11 @@ function heading(text) {
   return element;
 }
 
-function notify(message) {
+function notify(message, tone = 'success') {
   clearTimeout(saveTimer);
   clearTimeout(toastTimer);
   $('toast').hidden = false;
+  $('toast').dataset.tone = tone;
   $('toast').textContent = message;
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3200);
 }
@@ -103,7 +104,7 @@ function showError(message, retry = false) {
   $('error-message').textContent = message;
   $('retry').hidden = !retry;
   $('error').hidden = false;
-  notify(message);
+  notify(message, 'error');
 }
 
 function displayUndo() {
@@ -239,6 +240,7 @@ function open(screen = 'list', id, replace = false) {
 function render() {
   const selected = selectedList();
   view = selected && !loadFailed ? (location.hash.startsWith('#edit/') || selected.template ? 'edit' : 'record') : 'list';
+  $('screen').dataset.view = view;
   if (view !== 'list') tab = selected.template ? 'template' : 'record';
   refreshList = undefined;
   if ($('photo-dialog').open) $('photo-dialog').close();
@@ -285,14 +287,17 @@ function measure(list) {
   const done = items.filter(item => item.done).length;
   const rounded = total ? Math.round(done / total * 100) : 0;
   const percent = done < total ? Math.min(99, rounded) : rounded;
-  return { total, done, percent, text: done + ' / ' + total + ' 項目完了（' + percent + '%）' };
+  const count = done + ' / ' + total + ' 項目完了';
+  return { total, done, percent, count, text: count + '（' + percent + '%）' };
 }
 
 function progress() {
   const caption = node('p', undefined, 'progress-text');
+  const rate = node('span', undefined, 'progress-rate');
+  const summary = container('div', 'progress-heading', caption, rate);
   const bar = node('div', undefined, 'progress-bar');
   const track = container('div', 'progress', bar);
-  const element = container('div', 'progress-group', caption, track);
+  const element = container('div', 'progress-group', summary, track);
   track.setAttribute('role', 'progressbar');
   track.setAttribute('aria-label', 'チェックリストの進捗');
   track.setAttribute('aria-valuemin', '0');
@@ -304,7 +309,8 @@ function progress() {
       if (status.percent === 100) element.dataset.stage = 'complete';
       else if (status.done > 0) element.dataset.stage = 'started';
       else element.dataset.stage = 'not-started';
-      caption.textContent = status.text;
+      caption.textContent = status.count;
+      rate.textContent = status.percent + '%';
       track.setAttribute('aria-valuenow', status.percent);
       track.setAttribute('aria-valuetext', status.text);
       bar.style.transform = 'scaleX(' + (status.total ? status.done / status.total : 0) + ')';
@@ -381,6 +387,11 @@ function renderList() {
   const create = button('＋ 新規作成', makeList, 'primary');
   const recordTab = button('実施記録', () => switchTab('record'));
   const templateTab = button('テンプレート', () => switchTab('template'));
+  const switcher = container('div', 'switcher', recordTab, templateTab);
+  switcher.setAttribute('role', 'group');
+  switcher.setAttribute('aria-label', 'チェックリストの種類');
+  const resultCount = node('p', undefined, 'search-count hint');
+  resultCount.setAttribute('aria-live', 'polite');
   const cards = node('div', undefined, 'list-cards');
   search.addEventListener('input', () => { query = search.value; draw(); });
 
@@ -395,20 +406,25 @@ function renderList() {
     create.textContent = template ? '＋ テンプレートを作成' : '＋ 新規作成';
     create.disabled = loadFailed;
     cards.replaceChildren();
+    resultCount.textContent = '';
     if (loadFailed) return;
     const term = searchValue(query.trim());
     const matches = lists.filter(list => list.template === template && (!term || [
       titleOf(list), list.target, list.description, list.date, ...list.items.flatMap(item => [item.text, item.note])
     ].some(text => searchValue(text).includes(term)))).sort((a, b) => b.updated.localeCompare(a.updated));
+    if (term && matches.length) resultCount.textContent = matches.length + ' 件見つかりました';
 
     for (const list of matches) {
-      const card = container('article', 'card', node('h3', titleOf(list)));
+      const card = container('article', 'card list-card', node('h3', titleOf(list)));
       const metadata = list.template ? measure(list).total + ' 項目' : [list.target, list.date].filter(Boolean).join(' ・ ');
       if (metadata) card.append(node('p', metadata, 'hint'));
       if (!list.template) {
         const meter = progress();
         meter.update(list);
+        card.dataset.stage = meter.element.dataset.stage;
         card.append(meter.element);
+      } else {
+        card.classList.add('template-card');
       }
       const primary = list.template
         ? button('このテンプレートを使う', () => copyList(list.id, 'record'), 'primary')
@@ -422,13 +438,12 @@ function renderList() {
     if (!matches.length) {
       const message = term ? '検索に一致する結果がありません。'
         : template ? 'テンプレートはまだありません。' : '実施記録はまだありません。';
-      cards.append(container('div', 'card', node('p', message, 'hint')));
+      cards.append(container('div', 'card empty-card', node('p', message, 'hint')));
     }
   }
 
-  app.append(container('div', 'row list-toolbar',
-    container('div', 'switcher', recordTab, templateTab), create),
-  field('チェックリストを検索', search), cards);
+  app.append(container('div', 'list-toolbar', switcher, create),
+    field('チェックリストを検索', search), resultCount, cards);
   refreshList = draw;
   draw();
 }
@@ -453,7 +468,7 @@ function renderEditor(initial) {
   const listButton = button('‹ 一覧へ', () => open());
   const actions = container('div', 'row top-actions', listButton);
   if (!initial.template) actions.append(button('実施記録を開く', () => open('record', id), 'primary'));
-  const top = container('section', 'card',
+  const top = container('section', 'card record-header',
     heading(initial.template ? 'テンプレートの編集' : 'チェックリストの編集'),
     node('p', '変更は自動保存されます。', 'hint'),
     field('タイトル', title), field('説明', description));
@@ -474,6 +489,7 @@ function renderEditor(initial) {
       down.setAttribute('aria-label', '下へ移動');
       down.disabled = index === list.items.length - 1;
       const content = container('div', 'editor-entry', field(item.section ? 'セクション見出し' : '項目名', name));
+      if (item.section) content.classList.add('editor-section');
       if (!item.section) {
         const note = area(item.note, 1);
         bindField(note, id, 'note', item.id);
@@ -536,7 +552,7 @@ function renderEditor(initial) {
     }, () => releasePhotos(result.item.photos));
   }
 
-  const add = container('div', 'row', button('＋ 項目', () => addOne(false)), button('＋ 見出し', () => addOne(true)));
+  const add = container('div', 'row', button('＋ 項目', () => addOne(false), 'accent'), button('＋ 見出し', () => addOne(true)));
   const bulkPanel = container('details', 'bulk',
     node('summary', '複数行から一括追加'), field('追加する項目', bulk), button('入力した行を追加', addBulk));
   app.append(actions, top, container('section', 'card', node('h2', '項目'), entries, add, bulkPanel));
@@ -552,7 +568,7 @@ function photoPanel(listId, initial) {
   const itemId = initial.id;
   const title = itemText(initial);
   const gallery = node('div', undefined, 'photo-grid');
-  const status = node('span', undefined, 'hint');
+  const status = node('span', undefined, 'photo-status hint');
   status.setAttribute('role', 'status');
   const controls = container('div', 'row photo-actions', picker('写真を追加'), picker('カメラで撮る', true), status);
   const panel = container('div', 'photo-panel', controls, gallery);
@@ -583,6 +599,7 @@ function photoPanel(listId, initial) {
   async function attach(files) {
     const photos = [];
     let skipped = 0;
+    status.dataset.loading = '';
     try {
       for (const [index, file] of files.entries()) {
         status.textContent = '写真を読み込み中 ' + (index + 1) + ' / ' + files.length;
@@ -597,8 +614,9 @@ function photoPanel(listId, initial) {
       if (!saved) { releasePhotos(ids); return; }
       void draw(latestIds());
       const message = '写真を' + ids.length + '枚保存しました';
-      notify(skipped ? message + '。' + skipped + '枚を読み込めませんでした。' : message);
+      notify(skipped ? message + '。' + skipped + '枚を読み込めませんでした。' : message, skipped ? 'attention' : 'success');
     } finally {
+      delete status.dataset.loading;
       const count = latestIds().length;
       status.textContent = count ? '写真 ' + count + '枚' : '';
     }
@@ -697,8 +715,8 @@ function renderRecord(initial) {
       updateChecks();
       notify('すべてのチェックを解除しました');
     }
-  });
-  const empty = node('p', undefined, 'hint');
+  }, 'danger');
+  const empty = container('div', 'card empty-card', node('p', undefined, 'hint'));
   const groups = [];
   let group = addGroup();
   const entries = new Map();
@@ -708,20 +726,27 @@ function renderRecord(initial) {
       continue;
     }
     const text = itemText(item);
-    const { control, caption, label } = checkbox(item.done, text);
-    const note = area(item.note, 1, '備考（任意）');
+    const { control, label } = checkbox(item.done, text);
+    const complete = node('span', '完了', 'item-state');
+    complete.setAttribute('aria-hidden', 'true');
+    complete.hidden = !item.done;
+    label.append(complete);
+    const note = area(item.note, 1, '補足があれば入力');
     note.setAttribute('aria-label', text + ' の備考');
     bindField(note, id, 'note', item.id);
-    const entry = container('div', 'record-item', label, note, photoPanel(id, item));
-    entries.set(item.id, { entry, control, caption });
+    const noteField = field('備考', note);
+    noteField.classList.add('record-note');
+    const entry = container('div', 'record-item', label, noteField, photoPanel(id, item));
+    entries.set(item.id, { entry, control, complete });
     group.ids.push(item.id);
     group.element.append(entry);
     control.addEventListener('change', () => {
       const before = initialItemState(item.id);
       const checked = control.checked;
+      const hadFocus = document.activeElement === control;
       if (updateList(id, list => { getById(list.items, item.id).done = checked; }).ok) {
         updateChecks();
-        if (entry.hidden && document.activeElement === control) only.focus();
+        if (entry.hidden && hadFocus) focusNextItem(item.id);
         saveNotice();
       } else control.checked = before;
     });
@@ -738,6 +763,13 @@ function renderRecord(initial) {
   function initialItemState(itemId) {
     return selectedList()?.items.find(item => item.id === itemId)?.done ?? false;
   }
+  function focusNextItem(itemId) {
+    const ordered = [...entries.keys()];
+    const index = ordered.indexOf(itemId);
+    const nearest = [...ordered.slice(index + 1), ...ordered.slice(0, index).reverse()]
+      .map(id => entries.get(id)).find(item => !item.entry.hidden);
+    (nearest?.control ?? only).focus({ preventScroll: true });
+  }
   function updateChecks() {
     const list = selectedList();
     if (!list) { open(); return; }
@@ -752,7 +784,8 @@ function renderRecord(initial) {
         const item = entries.get(itemId);
         const checked = states.get(itemId);
         item.control.checked = !!checked;
-        item.caption.classList.toggle('done', !!checked);
+        item.complete.hidden = !checked;
+        item.entry.classList.toggle('is-done', !!checked);
         item.entry.hidden = checked === undefined || (only.checked && checked);
         if (!item.entry.hidden) groupVisible++;
       }
@@ -760,23 +793,30 @@ function renderRecord(initial) {
       visible += groupVisible;
     }
     empty.hidden = visible > 0;
-    empty.textContent = total ? '未完了の項目はありません。' : '編集画面から項目を追加できます。';
+    empty.firstElementChild.textContent = total ? '未完了の項目はありません。' : '編集画面から項目を追加できます。';
   }
 
   only.addEventListener('change', updateChecks);
+  const reportTitle = heading('作業報告書');
+  const report = container('section', 'card report-actions', reportTitle,
+    container('div', 'row output-actions',
+      taskButton('報告書PDFを作成', 'PDFを作成中…', exportPdf, 'primary'),
+      taskButton('印刷', '印刷', printReport),
+      taskButton('テキストをコピー', 'コピー中…', copyText),
+      button('テンプレートに保存', () => copyList(id, 'template'))));
+  const jumpToReport = button('報告書へ', () => {
+    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    report.scrollIntoView({ behavior, block: 'start' });
+    reportTitle.focus({ preventScroll: true });
+  }, 'report-link');
   app.append(
     container('div', 'row top-actions', button('‹ 一覧へ', () => open()),
-      button('編集', () => open('edit', id))),
-    container('section', 'card', heading(titleOf(initial)),
+      container('div', 'row', button('編集', () => open('edit', id)), jumpToReport)),
+    container('section', 'card record-header', heading(titleOf(initial)),
       ...(initial.description ? [node('p', initial.description, 'description')] : []), recordFields(initial)),
     container('div', 'card record-progress', meter.element),
-    container('section', 'card', container('div', 'row checklist-controls', filter, reset), sections, empty),
-    container('section', 'card report-actions', node('h2', '作業報告書'),
-      container('div', 'row output-actions',
-        taskButton('報告書PDFを作成', 'PDFを作成中…', exportPdf, 'primary'),
-        taskButton('印刷', '印刷', printReport),
-        taskButton('テキストをコピー', 'コピー中…', copyText),
-        button('テンプレートに保存', () => copyList(id, 'template')))));
+    container('section', 'record-content', container('div', 'card row checklist-controls', filter, reset), sections, empty),
+    report);
   updateChecks();
 }
 

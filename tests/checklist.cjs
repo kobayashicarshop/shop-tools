@@ -109,6 +109,7 @@ async function checkLayout(page) {
     await gps.evaluate(control => { control.dataset.testStable = 'true'; });
     await gps.check();
     assert.equal(await gps.getAttribute('data-test-stable'), 'true', 'A check does not replace the control');
+    assert.equal(await page.locator('.record-item.is-done .item-state').textContent(), '完了');
     assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '33');
     assert.equal(await progressColor(), 'rgb(165, 78, 16)', 'Under half complete is orange');
     await check('写真を撮影').check();
@@ -128,6 +129,13 @@ async function checkLayout(page) {
     await checkLayout(page);
     assert(await page.locator('.filter .check-caption').evaluate(label => label.getBoundingClientRect().height <= 24),
       'The incomplete filter label fits on one line');
+    await check('写真を撮影').focus();
+    await page.keyboard.press('Space');
+    assert(await check('配線の固定').evaluate(input => input === document.activeElement),
+      'Completing a filtered item keeps keyboard focus near the work');
+    await check('未完了のみ表示').uncheck();
+    await check('写真を撮影').uncheck();
+    await check('未完了のみ表示').check();
 
     const pdf = await download(page, button('報告書PDFを作成'));
     assert.equal(pdf.suggestedFilename(), label + '_報告書.pdf');
@@ -266,6 +274,13 @@ async function checkLayout(page) {
     await page.goto(base + '/checklist/');
     await card(label).first().getByRole('button', { name: '開く' }).click();
     assert.equal(await page.locator('.progress-bar').evaluate(bar => getComputedStyle(bar).transitionDuration), '0s');
+    await button('報告書へ').click();
+    assert(await page.getByRole('heading', { name: '作業報告書' }).evaluate(heading => heading === document.activeElement),
+      'Jump to report moves focus to its heading');
+    assert(await button('報告書PDFを作成').evaluate(button => {
+      const box = button.getBoundingClientRect();
+      return box.top >= 0 && box.bottom < window.innerHeight;
+    }));
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
     console.log('PASS: checklist editing, autosave, search, templates, progress, copy, print, PDF and dedicated/unified backup');
