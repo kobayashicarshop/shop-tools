@@ -3,6 +3,13 @@ import { withPhotoImage } from './photos.js';
 const WIDTH = 1240;
 const HEIGHT = 1754;
 const MARGIN = 76;
+const PAGE_BOTTOM = HEIGHT - MARGIN;
+const PAGE_BODY_HEIGHT = PAGE_BOTTOM - MARGIN;
+const ITEM_INDENT = 46;
+const PHOTO_COLUMNS = 2;
+const PHOTO_GAP = 14;
+const PHOTO_WIDTH = (WIDTH - MARGIN * 2 - ITEM_INDENT - PHOTO_GAP * (PHOTO_COLUMNS - 1)) / PHOTO_COLUMNS;
+const PHOTO_HEIGHT = 320;
 const A4 = '595.276 841.89';
 const FONT = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", Meiryo, sans-serif';
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja') : null;
@@ -61,14 +68,20 @@ function imagePdf(images) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-export async function createPdf({ title, description, metadata, summary, groups }, files) {
+export async function createPdf({ title, description, metadata, summary, groups }, files, onProgress) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('PDFを作成できませんでした。');
   const images = [];
+  const steps = groups.flatMap(group => group.items).reduce((total, item) => total + 1 + (item.photos?.length ?? 0), 1);
+  let drawn = 0;
   let y;
+  function advance(count) {
+    drawn += count;
+    onProgress?.(Math.floor(drawn * 100 / steps));
+  }
   function startPage() {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
@@ -86,19 +99,19 @@ export async function createPdf({ title, description, metadata, summary, groups 
     });
     images.push(image);
   }
-  async function textBlock(text, { size = 30, bold = false, indent = 0, gap = 10, checked, keepWithNext = 0 } = {}) {
+  function textBlock(text, { size = 30, bold = false, indent = 0, gap = 10, checked } = {}) {
     const font = (bold ? '700 ' : '') + size + 'px ' + FONT;
     const lineHeight = Math.ceil(size * 1.45);
     ctx.font = font;
-    let lines = wrapText(ctx, text, WIDTH - MARGIN * 2 - indent);
-    if (keepWithNext) {
-      lines = [...lines];
-      const height = lines.length * lineHeight + gap + keepWithNext;
-      if (height <= HEIGHT - MARGIN * 2 && await ensureRoom(height)) ctx.font = font;
-    }
+    const lines = [...wrapText(ctx, text, WIDTH - MARGIN * 2 - indent)];
+    return { lines, font, lineHeight, height: lines.length * lineHeight + gap, indent, gap, checked };
+  }
+  async function drawText(block) {
+    const { lines, font, lineHeight, indent, gap, checked } = block;
+    ctx.font = font;
     let first = true;
     for (const line of lines) {
-      if (y + lineHeight > HEIGHT - MARGIN) {
+      if (y + lineHeight > PAGE_BOTTOM) {
         await finishPage();
         startPage();
         ctx.font = font;
@@ -122,56 +135,67 @@ export async function createPdf({ title, description, metadata, summary, groups 
     }
     y += gap;
   }
-  async function ensureRoom(height) {
-    if (y + height <= HEIGHT - MARGIN) return false;
+  async function ensureRoom(height, topGap = 0) {
+    if (height > PAGE_BODY_HEIGHT || y + height + (y > MARGIN ? topGap : 0) <= PAGE_BOTTOM) return false;
     await finishPage();
     startPage();
     return true;
   }
-  async function photoRows(item) {
-    const photos = item.photos ?? [];
-    if (!photos.length) return;
-    const left = MARGIN + 46;
-    const gap = 16;
-    const columns = photos.length === 1 ? 1 : 2;
-    const width = (WIDTH - MARGIN - left - gap * (columns - 1)) / columns;
-    const height = columns === 1 ? 500 : 350;
-    const letters = Array.from(item.text);
-    const itemName = letters.length > 30 ? letters.slice(0, 30).join('') + '…' : item.text;
-    for (let index = 0; index < photos.length; index += columns) {
-      if (await ensureRoom(height + 30)) {
-        await textBlock(itemName + '（写真）', { size: 25, bold: true, indent: 46 });
+  async function drawPhotos(text, photos) {
+    const letters = Array.from(text.replace(/\s+/g, ' '));
+    const itemName = letters.length > 30 ? letters.slice(0, 30).join('') + '…' : letters.join('');
+    for (let index = 0; index < photos.length; index += PHOTO_COLUMNS) {
+      if (await ensureRoom(PHOTO_HEIGHT)) {
+        const caption = itemName + (index ? '（写真の続き）' : '（写真）');
+        await drawText(textBlock(caption, { size: 25, bold: true, indent: ITEM_INDENT, gap: 8 }));
       }
-      await Promise.all(photos.slice(index, index + columns).map((id, column) => withPhotoImage(files.get(id), image => {
-        const x = left + column * (width + gap);
-        const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+      const row = photos.slice(index, index + PHOTO_COLUMNS);
+      await Promise.all(row.map((id, column) => withPhotoImage(files.get(id), image => {
+        const x = MARGIN + ITEM_INDENT + column * (PHOTO_WIDTH + PHOTO_GAP);
+        const scale = Math.min(PHOTO_WIDTH / image.naturalWidth, PHOTO_HEIGHT / image.naturalHeight);
         const w = image.naturalWidth * scale;
         const h = image.naturalHeight * scale;
         ctx.fillStyle = '#f5f5f5';
-        ctx.fillRect(x, y, width, height);
-        ctx.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
+        ctx.fillRect(x, y, PHOTO_WIDTH, PHOTO_HEIGHT);
+        ctx.drawImage(image, x + (PHOTO_WIDTH - w) / 2, y + (PHOTO_HEIGHT - h) / 2, w, h);
       })));
-      y += height + gap;
+      advance(row.length);
+      y += PHOTO_HEIGHT + (index + PHOTO_COLUMNS < photos.length ? PHOTO_GAP : 12);
     }
-    y += 9;
+  }
+  async function drawItem(item, sectionTitle) {
+    const section = sectionTitle ? textBlock(sectionTitle, { size: 34, bold: true, gap: 12 }) : null;
+    const photos = item.photos ?? [];
+    const note = item.note ? textBlock('備考：' + item.note, { size: 25, indent: ITEM_INDENT, gap: 12 }) : null;
+    // Long notes follow the gallery so they do not separate the item from its first photos.
+    const noteFirst = note && (!photos.length || note.height <= PHOTO_HEIGHT / 2);
+    const label = textBlock(item.text, { indent: ITEM_INDENT, checked: item.done, gap: noteFirst ? 3 : 12 });
+    const sectionHeight = section?.height ?? 0;
+    const noteHeight = noteFirst ? (photos.length ? note.height : note.lineHeight) : 0;
+    const leadHeight = sectionHeight + label.height + noteHeight + (photos.length ? PHOTO_HEIGHT : 0);
+    const sectionGap = section ? 12 : 0;
+    await ensureRoom(leadHeight <= PAGE_BODY_HEIGHT ? leadHeight : sectionHeight + label.lineHeight, sectionGap);
+    if (section) {
+      if (y > MARGIN) y += sectionGap;
+      await drawText(section);
+    }
+    await drawText(label);
+    if (noteFirst) await drawText(note);
+    if (photos.length) await drawPhotos(item.text, photos);
+    if (note && !noteFirst) await drawText(note);
   }
   try {
+    advance(0);
     startPage();
-    await textBlock('作業報告書', { size: 25, bold: true });
-    await textBlock(title, { size: 46, bold: true, gap: 18 });
-    for (const line of metadata) await textBlock(line, { size: 25, gap: 4 });
-    if (description) await textBlock(description, { size: 27 });
-    await textBlock(summary, { bold: true, gap: 24 });
+    await drawText(textBlock('作業報告書', { size: 25, bold: true }));
+    await drawText(textBlock(title, { size: 46, bold: true, gap: 18 }));
+    for (const line of metadata) await drawText(textBlock(line, { size: 25, gap: 4 }));
+    if (description) await drawText(textBlock(description, { size: 27 }));
+    await drawText(textBlock(summary, { bold: true, gap: 24 }));
     for (const group of groups) {
-      if (group.title) {
-        y += 12;
-        await textBlock(group.title, { size: 34, bold: true, gap: 12, keepWithNext: 54 });
-      }
-      for (const item of group.items) {
-        await ensureRoom(54);
-        await textBlock(item.text, { indent: 46, checked: item.done, gap: item.note ? 3 : 12 });
-        if (item.note) await textBlock('備考：' + item.note, { size: 25, indent: 46, gap: 15 });
-        await photoRows(item);
+      for (const [index, item] of group.items.entries()) {
+        await drawItem(item, index === 0 ? group.title : '');
+        advance(1);
       }
     }
     await finishPage();

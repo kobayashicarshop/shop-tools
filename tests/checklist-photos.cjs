@@ -84,6 +84,92 @@ async function openRecord(page, name = title, action = '開く') {
     .getByRole('button', { name: action, exact: true }).click();
 }
 
+async function verifyPdfLayout(page) {
+  const { pages, preview } = await page.evaluate(async ({ key, capturePreview }) => {
+    const { createPdf } = await import('./pdf.js');
+    const { readAttachedPhotos } = await import('./store.js');
+    const items = JSON.parse(localStorage.getItem(key))[0].items;
+    const photos = items.flatMap(item => item.photos ?? []);
+    const groups = [
+      { title: '事前確認', items: Array.from({ length: 19 }, (_, index) => ({ text: '確認 ' + (index + 1), done: true })) },
+      { title: '写真記録', items: [
+        { text: '写真が1枚の項目', note: '備考の配置を確認', done: true, photos: photos.slice(0, 1) },
+        { text: '写真が3枚の項目', done: true, photos: photos.slice(1, 4) },
+        { text: '写真が多い項目', note: Array.from({ length: 6 }, (_, index) => '長い備考 ' + (index + 1)).join('\n'),
+          done: true, photos: photos.slice(4) }
+      ] }
+    ];
+    const files = await readAttachedPhotos(items);
+    const pages = [];
+    const prototype = CanvasRenderingContext2D.prototype;
+    const { fillRect, fillText, drawImage } = prototype;
+    prototype.fillRect = function (x, y, w, h) {
+      if (x === 0 && y === 0 && w === this.canvas.width && h === this.canvas.height) {
+        pages.push({ text: [], frames: [], photos: [] });
+      } else {
+        pages.at(-1).frames.push({ x, y, w, h });
+      }
+      fillRect.call(this, x, y, w, h);
+    };
+    prototype.fillText = function (value, x, y) {
+      pages.at(-1).text.push({ value, y });
+      fillText.call(this, value, x, y);
+    };
+    prototype.drawImage = function (image, x, y, w, h) {
+      pages.at(-1).photos.push({ x, y, w, h, aspect: image.naturalWidth / image.naturalHeight });
+      drawImage.call(this, image, x, y, w, h);
+    };
+    try {
+      const pdf = await createPdf({
+        title: '写真記録の配置確認', description: '', metadata: [], summary: '22 / 22 項目完了（100%）', groups
+      }, files);
+      const preview = capturePreview ? await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(',')[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(pdf);
+      }) : null;
+      return { pages, preview };
+    } finally {
+      Object.assign(prototype, { fillRect, fillText, drawImage });
+    }
+  }, { key, capturePreview: Boolean(outputDir) });
+
+  const [textPage, photoPage, ...continued] = pages;
+  assert.equal(textPage.frames.length, 0);
+  assert(!textPage.text.some(line => line.value === '写真記録'), 'A heading moves with the first photo item at a page break');
+  const single = photoPage.text.find(line => line.value === '写真が1枚の項目');
+  const shortNote = photoPage.text.find(line => line.value === '備考：備考の配置を確認');
+  const odd = photoPage.text.find(line => line.value === '写真が3枚の項目');
+  const many = photoPage.text.find(line => line.value === '写真が多い項目');
+  assert.equal(photoPage.text[0].value, '写真記録');
+  assert(shortNote.y > single.y);
+  assert.equal(photoPage.frames.filter(frame => frame.y > shortNote.y && frame.y < odd.y).length, 1);
+  assert.equal(photoPage.frames.filter(frame => frame.y > odd.y && frame.y < many.y).length, 3);
+  assert(photoPage.frames.some(frame => frame.y > many.y), 'A long gallery starts on the current page when its first row fits');
+  assert(continued.length > 0);
+  for (const continuation of continued) {
+    assert.equal(continuation.text[0].value, '写真が多い項目（写真の続き）');
+    assert(continuation.frames.length > 0);
+  }
+  const finalPage = continued.at(-1);
+  const longNote = finalPage.text.find(line => line.value === '備考：長い備考 1');
+  assert(longNote.y > finalPage.frames.at(-1).y, 'Long notes follow the gallery');
+  const frames = pages.flatMap(page => page.frames);
+  assert.equal(frames.length, total);
+  assert.equal(new Set(frames.map(frame => frame.w + 'x' + frame.h)).size, 1, 'Single and multi-photo frames share a size');
+  for (const page of pages) {
+    assert.equal(page.frames.length, page.photos.length);
+    page.photos.forEach((photo, index) => {
+      const frame = page.frames[index];
+      assert(Math.abs(photo.w / photo.h - photo.aspect) < 0.00001, 'Photos keep their original proportions');
+      assert(photo.x >= frame.x - 0.001 && photo.x + photo.w <= frame.x + frame.w + 0.001);
+      assert(photo.y >= frame.y - 0.001 && photo.y + photo.h <= frame.y + frame.h + 0.001);
+    });
+  }
+  if (preview) fs.writeFileSync(path.join(outputDir, 'photo-pagination.pdf'), Buffer.from(preview, 'base64'));
+}
+
 (async () => {
   const browser = await (safari ? webkit : chromium).launch({ headless: true });
   const device = safari ? devices['iPhone 13'] : devices['Pixel 7'];
@@ -184,16 +270,36 @@ async function openRecord(page, name = title, action = '開く') {
     assert(await btn(page, '報告書PDFを作成').isDisabled());
     await lastCheck.check();
     assert.equal(await last.isVisible(), false);
+    await page.evaluate(() => {
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
+        HTMLCanvasElement.prototype.toBlob = toBlob;
+        toBlob.call(this, blob => { window.resumeReport = () => callback(blob); }, ...args);
+      };
+    });
+    const verifyProgress = async () => {
+      await page.waitForFunction(() => typeof window.resumeReport === 'function');
+      const creating = page.locator('.report-actions button[aria-busy="true"][data-task-progress]');
+      assert(await creating.isDisabled());
+      const percent = await creating.evaluate(button => {
+        if (!getComputedStyle(button, '::before').backgroundImage.includes('conic-gradient')) return -1;
+        return parseFloat(button.style.getPropertyValue('--task-progress'));
+      });
+      assert(percent > 0 && percent < 100, 'The ring reflects progress while PDF creation is pending');
+      await page.evaluate(() => window.resumeReport());
+    };
     const completePdf = btn(page, 'PDFを作成しました');
     const [pdf] = await Promise.all([
       download(page, btn(page, '報告書PDFを作成')),
-      completePdf.waitFor().then(async () => assert(await completePdf.isDisabled()))
+      completePdf.waitFor().then(async () => assert(await completePdf.isDisabled())),
+      verifyProgress()
     ]);
     assert.equal(pdf.suggestedFilename(), title + '_報告書.pdf');
     const bytes = fs.readFileSync(await pdf.path(), 'latin1');
     assert(bytes.startsWith('%PDF-1.4'));
     assert(Number(bytes.match(/\/Type \/Pages \/Count (\d+)/)?.[1]) >= 3, 'All photo rows span multiple report pages');
     if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'photo-report.pdf'));
+    await verifyPdfLayout(page);
     await btn(page, '‹ 一覧へ').click();
     await openRecord(page, title, '複製');
     assert.equal((await local(page)).find(list => list.title.endsWith('（コピー）')).items[1].photos.length, 16);
@@ -239,7 +345,7 @@ async function openRecord(page, name = title, action = '開く') {
     assert.deepEqual(restored.checklists.photos.map(photo => photo.jpeg), dedicated.photos.map(photo => photo.jpeg));
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
-    console.log('PASS: 19 attached photos, multi-pick and repeat, reload, preview/delete/undo, gated grouped PDF and both backups');
+    console.log('PASS: 19 attached photos, reload, photo controls, report progress, uniform photo rows, page breaks and backups');
   } finally {
     await browser.close();
   }

@@ -2,7 +2,7 @@ import {
   CHECKLIST_KEY, exportChecklists, readAttachedPhotos, readLists, releasePhotos, replaceChecklists,
   tidyPhotos, validateChecklistBackup, writeLists
 } from './store.js?v=13';
-import { createPdf } from './pdf.js?v=21';
+import { createPdf } from './pdf.js?v=22';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 
 const $ = id => document.getElementById(id);
@@ -510,7 +510,7 @@ function renderEditor(initial) {
     field('タイトル', title), field('説明', description));
   if (!initial.template) top.append(recordFields(initial));
 
-  function drawItems(focusId) {
+  function drawItems(focusId, moveDirection = 0) {
     const list = lists.find(list => list.id === id);
     if (!list) { open(); return; }
     entries.replaceChildren();
@@ -522,12 +522,16 @@ function renderEditor(initial) {
       const block = node('div', undefined, 'editor-group');
       if (section) {
         const name = input(section.text, 'text', '例：作業前の確認');
+        const up = moveButton(section, -1, groupIndex > 1);
+        const down = moveButton(section, 1, groupIndex < groups.length - 1);
         bindField(name, id, 'text', section.id);
         block.append(container('div', 'editor-entry editor-section', field('区分名', name),
-          container('div', 'row item-actions',
-            moveButton(section, -1, groupIndex > 1), moveButton(section, 1, groupIndex < groups.length - 1),
+          container('div', 'row item-actions', up, down,
             button('見出しを削除', () => deleteItem(section.id), 'danger'))));
-        if (section.id === focusId) focus = name;
+        if (section.id === focusId) {
+          const arrows = moveDirection < 0 ? [up, down] : [down, up];
+          focus = moveDirection ? arrows.find(arrow => !arrow.disabled) : name;
+        }
       } else if (groups.length > 1) {
         block.append(node('h3', '見出しなし'));
       }
@@ -573,7 +577,8 @@ function renderEditor(initial) {
   }
   function moveButton(item, direction, enabled) {
     const up = direction < 0;
-    const control = button(up ? '↑' : '↓', () => moveItem(item.id, direction));
+    const arrow = up ? '↑' : '↓';
+    const control = button(item.section ? '区分 ' + arrow : arrow, () => moveItem(item.id, direction));
     control.setAttribute('aria-label', (item.section ? '区分を' : '') + (up ? '上へ移動' : '下へ移動'));
     control.disabled = !enabled;
     return control;
@@ -589,7 +594,7 @@ function renderEditor(initial) {
     addItems([item], insertAt, item.id);
   }
   function moveItem(itemId, direction) {
-    if (updateList(id, list => {
+    const { ok, result: movedSection } = updateList(id, list => {
       const item = getById(list.items, itemId);
       if (item.section) {
         const [ungrouped, ...sections] = groupItems(list.items);
@@ -598,15 +603,17 @@ function renderEditor(initial) {
         if (next < 0 || next >= sections.length) return;
         [sections[index], sections[next]] = [sections[next], sections[index]];
         list.items = [...ungrouped.items, ...sections.flatMap(group => [group.section, ...group.items])];
-        return;
+        return true;
       }
       const index = list.items.indexOf(item);
       const next = index + direction;
       if (next < 0 || next >= list.items.length) return;
       [list.items[index], list.items[next]] = [list.items[next], list.items[index]];
-    }).ok) {
-      drawItems(itemId);
-      saveNotice();
+    });
+    if (ok) {
+      drawItems(itemId, movedSection ? direction : 0);
+      if (movedSection) notify('区分を移動しました');
+      else saveNotice();
     }
   }
   function deleteItem(itemId) {
@@ -896,7 +903,7 @@ function renderRecord(initial) {
 
   only.addEventListener('change', updateChecks);
   const reportTitle = heading('作業報告書');
-  const pdfButton = taskButton('報告書PDFを作成', () => exportPdf(id), {
+  const pdfButton = taskButton('報告書PDFを作成', control => exportPdf(id, control), {
     workingLabel: 'PDFを作成中…', className: 'primary', completeLabel: 'PDFを作成しました'
   });
   const reportHint = node('p', '', 'hint report-requirement');
@@ -957,7 +964,7 @@ async function runTask(action, control, workingLabel) {
 
 function taskButton(label, action, { workingLabel, className, completeLabel } = {}) {
   const control = button(label, async () => {
-    const completed = await runTask(action, control, workingLabel);
+    const completed = await runTask(() => action(control), control, workingLabel);
     if (!completed || !completeLabel || !control.isConnected) return;
     control.dataset.taskComplete = '';
     control.textContent = completeLabel;
@@ -991,7 +998,7 @@ function completedRecord(id) {
   return { list, summary: status.text };
 }
 
-async function exportPdf(id) {
+async function exportPdf(id, control) {
   const { list, summary } = completedRecord(id);
   const title = titleOf(list);
   const groups = recordGroups(list).map(({ section, items }) => ({
@@ -1003,11 +1010,23 @@ async function exportPdf(id) {
     list.date && '実施日：' + list.date
   ].filter(Boolean);
   const files = await readAttachedPhotos(groups.flatMap(group => group.items));
-  const pdf = await createPdf({ title, description: list.description, metadata, summary, groups }, files);
-  completedRecord(id);
-  const filename = title.replace(/[\x00-\x1f\\/:*?"<>|]+/g, '_').slice(0, 80);
-  download(pdf, filename + '_報告書.pdf');
-  notify('報告書PDFを作成しました');
+  try {
+    const data = { title, description: list.description, metadata, summary, groups };
+    const pdf = await createPdf(data, files, percent => {
+      const progress = percent + '%';
+      if (control.style.getPropertyValue('--task-progress') === progress) return;
+      control.dataset.taskProgress = '';
+      control.style.setProperty('--task-progress', progress);
+      control.textContent = 'PDFを作成中… ' + progress;
+    });
+    completedRecord(id);
+    const filename = title.replace(/[\x00-\x1f\\/:*?"<>|]+/g, '_').slice(0, 80);
+    download(pdf, filename + '_報告書.pdf');
+    notify('報告書PDFを作成しました');
+  } finally {
+    delete control.dataset.taskProgress;
+    control.style.removeProperty('--task-progress');
+  }
 }
 
 $('export').onclick = () => runTask(async () => {

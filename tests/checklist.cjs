@@ -101,9 +101,14 @@ async function checkLayout(page) {
     assert.equal(await text('項目名').last().inputValue(), '配線の固定');
     await entry.last().getByRole('button', { name: 'ここから区分' }).click();
     await text('区分名').last().fill('最終確認');
-    await editorGroup.last().getByRole('button', { name: '区分を上へ移動' }).click();
+    const moveSectionUp = editorGroup.last().getByRole('button', { name: '区分を上へ移動' });
+    assert.equal(await moveSectionUp.textContent(), '区分 ↑');
+    await moveSectionUp.click();
     assert.equal(await text('区分名').first().inputValue(), '最終確認');
     assert.equal(await text('項目名').first().inputValue(), '配線の固定', 'Reordering a section moves its items');
+    assert(await editorGroup.first().getByRole('button', { name: '区分を下へ移動' })
+      .evaluate(button => button === document.activeElement), 'Reordering a section keeps focus on its controls');
+    assert.equal(await toast.textContent(), '区分を移動しました');
     await editorGroup.first().getByRole('button', { name: '区分を下へ移動' }).click();
     await editorGroup.last().getByRole('button', { name: '見出しを削除' }).click();
     assert.equal(await editorGroup.count(), 1);
