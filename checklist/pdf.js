@@ -291,14 +291,16 @@ export async function createPdf({ title, description, metadata, groups, remarks 
         ctx.font = font;
       }
       if (first && typeof checked === 'boolean') {
-        ctx.strokeStyle = '#303030';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(MARGIN + 2, y + 6, 25, 25);
+        const boxX = MARGIN + 2;
+        const boxY = y + 4;
+        ctx.strokeStyle = checked ? '#236744' : '#303030';
+        ctx.lineWidth = 3.5;
+        ctx.strokeRect(boxX, boxY, 30, 30);
         if (checked) {
           ctx.beginPath();
-          ctx.moveTo(MARGIN + 7, y + 18);
-          ctx.lineTo(MARGIN + 12, y + 24);
-          ctx.lineTo(MARGIN + 22, y + 12);
+          ctx.moveTo(boxX + 6, boxY + 15);
+          ctx.lineTo(boxX + 12, boxY + 22);
+          ctx.lineTo(boxX + 24, boxY + 8);
           ctx.stroke();
         }
       }

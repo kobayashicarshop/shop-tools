@@ -456,7 +456,7 @@ async function verifyAttachmentLimit(page) {
       completePdf.waitFor().then(async () => assert(await completePdf.isDisabled())),
       verifyProgress()
     ]);
-    assert.equal(pdf.suggestedFilename(), title + '_報告書.pdf');
+    assert.equal(pdf.suggestedFilename(), title + '作業報告書.pdf');
     const file = fs.readFileSync(await pdf.path());
     const bytes = file.toString('latin1');
     assert(bytes.startsWith('%PDF-1.4'));
@@ -479,7 +479,7 @@ async function verifyAttachmentLimit(page) {
     assert.equal(drawn.slice(remarksText + 1).filter(entry => entry.photo).length, 2, 'Both remarks photos appear under the note in the PDF');
     if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'photo-report.pdf'));
     const attachment = await download(page, btn(page, '添付用PDF（4MB以下）'));
-    assert.equal(attachment.suggestedFilename(), title + '_報告書_添付用.pdf');
+    assert.equal(attachment.suggestedFilename(), title + '作業報告書.pdf');
     const attachmentBytes = fs.readFileSync(await attachment.path());
     assert(attachmentBytes.length <= 4_000_000);
     assert(attachmentBytes.includes(Buffer.from(remarksUrl)));

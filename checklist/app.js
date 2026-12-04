@@ -2,7 +2,7 @@ import {
   CHECKLIST_KEY, exportChecklists, photoIdsForList, readAttachedPhotos, readLists, releasePhotos,
   replaceChecklists, tidyPhotos, validateChecklistBackup, writeLists
 } from './store.js?v=27';
-import { ATTACHMENT_LIMIT, createPdf } from './pdf.js?v=32';
+import { ATTACHMENT_LIMIT, createPdf } from './pdf.js?v=33';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 import { webLinks } from './links.js?v=29';
 
@@ -1144,7 +1144,7 @@ async function exportPdf(id, control, attachment = false) {
     });
     completedRecord(id);
     const filename = title.replace(/[\x00-\x1f\\/:*?"<>|]+/g, '_').slice(0, 80);
-    download(pdf, filename + (attachment ? '_報告書_添付用.pdf' : '_報告書.pdf'));
+    download(pdf, filename + '作業報告書.pdf');
     notify(attachment ? '添付用PDFを作成しました（' + (pdf.size / 1_000_000).toFixed(2) + ' MB）' : '報告書PDFを作成しました');
   } finally {
     delete control.dataset.taskProgress;

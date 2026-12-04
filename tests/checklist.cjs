@@ -185,7 +185,7 @@ async function checkLayout(page) {
       };
     });
     const pdf = await download(page, pdfButton);
-    assert.equal(pdf.suggestedFilename(), label + '_報告書.pdf');
+    assert.equal(pdf.suggestedFilename(), label + '作業報告書.pdf');
     const pdfBytes = fs.readFileSync(await pdf.path());
     const pdfStructure = pdfBytes.toString('latin1');
     assert(pdfStructure.startsWith('%PDF-'), 'PDF download is an actual document');
