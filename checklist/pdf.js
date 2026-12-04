@@ -1,4 +1,5 @@
 import { withPhotoImage } from './photos.js';
+import { webLinks } from './links.js?v=29';
 
 const WIDTH = 1240;
 const HEIGHT = 1754;
@@ -10,29 +11,35 @@ const PHOTO_COLUMNS = 2;
 const PHOTO_GAP = 14;
 const PHOTO_WIDTH = (WIDTH - MARGIN * 2 - ITEM_INDENT - PHOTO_GAP * (PHOTO_COLUMNS - 1)) / PHOTO_COLUMNS;
 const PHOTO_HEIGHT = 320;
-const A4 = '595.276 841.89';
+const PDF_WIDTH = 595.276;
+const PDF_HEIGHT = 841.89;
+const A4 = `${PDF_WIDTH} ${PDF_HEIGHT}`;
 const FONT = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", Meiryo, sans-serif';
 const SECTION_COLOR = '#285f9e';
+const LINK_COLOR = '#24579b';
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja') : null;
 
 function* wrapText(ctx, text, width) {
-  for (const paragraph of text.split(/\r\n|\r|\n/)) {
+  let offset = 0;
+  for (const paragraph of text.split('\n')) {
     const letters = graphemes ? graphemes.segment(paragraph) : Array.from(paragraph);
     let line = '';
     for (const part of letters) {
       const letter = graphemes ? part.segment : part;
       if (line && ctx.measureText(line + letter).width > width) {
-        yield line;
+        yield { text: line, offset };
+        offset += line.length;
         line = '';
       }
       line += letter;
     }
-    yield line;
+    yield { text: line, offset };
+    offset += line.length + 1;
   }
 }
 
 // Use the device's own Japanese fonts, as in the photo report PDF.
-function imagePdf(images) {
+function imagePdf(pages) {
   const parts = [];
   const offsets = [0];
   let length = 0;
@@ -53,12 +60,22 @@ function imagePdf(images) {
 
   append('%PDF-1.4\n');
   object(1, '<< /Type /Catalog /Pages 2 0 R >>');
-  const pageIds = images.map((_, index) => 3 + index * 3);
-  object(2, `<< /Type /Pages /Count ${images.length} /Kids [${pageIds.map(id => id + ' 0 R').join(' ')}] >>`);
-  images.forEach((image, index) => {
+  const pageIds = pages.map((_, index) => 3 + index * 3);
+  let nextAnnotation = 3 + pageIds.length * 3;
+  object(2, `<< /Type /Pages /Count ${pages.length} /Kids [${pageIds.map(id => id + ' 0 R').join(' ')}] >>`);
+  pages.forEach(({ image, links }, index) => {
     const page = pageIds[index];
-    object(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4}] /Resources << /XObject << /Img ${page + 2} 0 R >> >> /Contents ${page + 1} 0 R >>`);
-    const stream = 'q 595.276 0 0 841.89 0 0 cm /Img Do Q\n';
+    const annotations = links.map(({ href, x, y, width, height }) => {
+      const id = nextAnnotation++;
+      const rect = [x * PDF_WIDTH / WIDTH, (HEIGHT - y - height) * PDF_HEIGHT / HEIGHT,
+        (x + width) * PDF_WIDTH / WIDTH, (HEIGHT - y) * PDF_HEIGHT / HEIGHT].map(n => n.toFixed(3)).join(' ');
+      const uri = href.replace(/[\\()]/g, '\\$&');
+      object(id, `<< /Type /Annot /Subtype /Link /Rect [${rect}] /Border [0 0 0] /A << /S /URI /URI (${uri}) >> >>`);
+      return id + ' 0 R';
+    });
+    const annots = annotations.length ? ` /Annots [${annotations.join(' ')}]` : '';
+    object(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4}] /Resources << /XObject << /Img ${page + 2} 0 R >> >> /Contents ${page + 1} 0 R${annots} >>`);
+    const stream = `q ${PDF_WIDTH} 0 0 ${PDF_HEIGHT} 0 0 cm /Img Do Q\n`;
     object(page + 1, `<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
     object(page + 2, `<< /Type /XObject /Subtype /Image /Width ${WIDTH} /Height ${HEIGHT} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.size} >>`, image);
   });
@@ -75,12 +92,13 @@ export async function createPdf({ title, description, metadata, groups, remarks 
   canvas.height = HEIGHT;
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('PDFを作成できませんでした。');
-  const images = [];
+  const pages = [];
   const hasRemarks = Boolean(remarks?.text.trim() || remarks?.photos?.length);
   const remarksSteps = hasRemarks ? 1 + (remarks.photos?.length ?? 0) : 0;
   const steps = groups.flatMap(group => group.items).reduce((total, item) => total + 1 + (item.photos?.length ?? 0), 1 + remarksSteps);
   let drawn = 0;
   let y;
+  let pageLinks;
   function advance(count) {
     drawn += count;
     onProgress?.(Math.floor(drawn * 100 / steps));
@@ -91,35 +109,52 @@ export async function createPdf({ title, description, metadata, groups, remarks 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     y = MARGIN;
+    pageLinks = [];
   }
   async function finishPage() {
     ctx.font = '22px ' + FONT;
     ctx.fillStyle = '#5e5e5e';
     ctx.textAlign = 'right';
-    ctx.fillText(String(images.length + 1), WIDTH - MARGIN, HEIGHT - 62);
+    ctx.fillText(String(pages.length + 1), WIDTH - MARGIN, HEIGHT - 62);
     const image = await new Promise((resolve, reject) => {
       canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PDFを作成できませんでした。')), 'image/jpeg', .88);
     });
-    images.push(image);
+    pages.push({ image, links: pageLinks });
   }
-  function textBlock(text, { size = 30, bold = false, indent = 0, gap = 10, checked, color = '#222' } = {}) {
+  function textBlock(text, { size = 30, bold = false, indent = 0, gap = 10, checked, color = '#222', linkify = false } = {}) {
+    text = text.replace(/\r\n?/g, '\n');
     const font = (bold ? '700 ' : '') + size + 'px ' + FONT;
     const lineHeight = Math.ceil(size * 1.45);
     ctx.font = font;
     const lines = [...wrapText(ctx, text, WIDTH - MARGIN * 2 - indent)];
-    return { lines, font, lineHeight, height: lines.length * lineHeight + gap, indent, gap, checked, color };
+    const links = linkify ? [...webLinks(text)] : [];
+    return { lines, links, font, lineHeight, height: lines.length * lineHeight + gap, indent, gap, checked, color };
+  }
+  function drawLink(text, href, x, lineHeight) {
+    const metrics = ctx.measureText(text);
+    ctx.fillStyle = LINK_COLOR;
+    ctx.fillText(text, x, y);
+    const underlineY = y + Math.min(lineHeight - 2, Math.ceil(metrics.actualBoundingBoxDescent) + 2);
+    ctx.strokeStyle = LINK_COLOR;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, underlineY);
+    ctx.lineTo(x + metrics.width, underlineY);
+    ctx.stroke();
+    pageLinks.push({ href, x, y, width: metrics.width, height: lineHeight });
   }
   async function drawText(block) {
-    const { lines, font, lineHeight, indent, gap, checked, color } = block;
+    const { lines, links, font, lineHeight, indent, gap, checked, color } = block;
+    const left = MARGIN + indent;
     ctx.font = font;
     let first = true;
-    for (const line of lines) {
+    let linkIndex = 0;
+    for (const { text, offset } of lines) {
       if (y + lineHeight > PAGE_BOTTOM) {
         await finishPage();
         startPage();
         ctx.font = font;
       }
-      ctx.fillStyle = color;
       if (first && typeof checked === 'boolean') {
         ctx.strokeStyle = '#303030';
         ctx.lineWidth = 3;
@@ -132,7 +167,23 @@ export async function createPdf({ title, description, metadata, groups, remarks 
           ctx.stroke();
         }
       }
-      ctx.fillText(line, MARGIN + indent, y);
+      while (links[linkIndex]?.end <= offset) linkIndex++;
+      let cursor = 0;
+      for (let index = linkIndex; links[index]?.start < offset + text.length; index++) {
+        const { start, end, href } = links[index];
+        const from = Math.max(0, start - offset);
+        const to = Math.min(text.length, end - offset);
+        if (from > cursor) {
+          ctx.fillStyle = color;
+          ctx.fillText(text.slice(cursor, from), left + ctx.measureText(text.slice(0, cursor)).width, y);
+        }
+        drawLink(text.slice(from, to), href, left + ctx.measureText(text.slice(0, from)).width, lineHeight);
+        cursor = to;
+      }
+      if (cursor < text.length) {
+        ctx.fillStyle = color;
+        ctx.fillText(text.slice(cursor), left + ctx.measureText(text.slice(0, cursor)).width, y);
+      }
       y += lineHeight;
       first = false;
     }
@@ -169,7 +220,7 @@ export async function createPdf({ title, description, metadata, groups, remarks 
   async function drawItem(item, sectionTitle) {
     const section = sectionTitle ? textBlock(sectionTitle, { size: 34, bold: true, gap: 12, color: SECTION_COLOR }) : null;
     const photos = item.photos ?? [];
-    const note = item.note ? textBlock('備考：' + item.note, { size: 25, indent: ITEM_INDENT, gap: 12 }) : null;
+    const note = item.note ? textBlock('備考：' + item.note, { size: 25, indent: ITEM_INDENT, gap: 12, linkify: true }) : null;
     // Long notes follow the gallery so they do not separate the item from its first photos.
     const noteFirst = note && (!photos.length || note.height <= PHOTO_HEIGHT / 2);
     const label = textBlock(item.text, { indent: ITEM_INDENT, checked: item.done, gap: noteFirst ? 3 : 12 });
@@ -190,7 +241,7 @@ export async function createPdf({ title, description, metadata, groups, remarks 
 
   async function drawRemarks({ text, photos = [] }) {
     const heading = textBlock('備考', { size: 34, bold: true, gap: 12, color: SECTION_COLOR });
-    const note = text.trim() ? textBlock(text, { size: 25, indent: ITEM_INDENT, gap: 12 }) : null;
+    const note = text.trim() ? textBlock(text, { size: 25, indent: ITEM_INDENT, gap: 12, linkify: true }) : null;
     let lead = heading.height + (note?.lineHeight ?? 0);
     if (photos.length && (!note || note.height <= PHOTO_HEIGHT / 2)) {
       lead = heading.height + (note?.height ?? 0) + PHOTO_HEIGHT;
@@ -218,7 +269,7 @@ export async function createPdf({ title, description, metadata, groups, remarks 
     }
     if (hasRemarks) await drawRemarks(remarks);
     await finishPage();
-    return imagePdf(images);
+    return imagePdf(pages);
   } finally {
     canvas.width = 0;
     canvas.height = 0;

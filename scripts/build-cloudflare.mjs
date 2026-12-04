@@ -28,6 +28,7 @@ const PUBLIC_FILES = [
   'checklist/app.js',
   'checklist/store.js',
   'checklist/photos.js',
+  'checklist/links.js',
   'checklist/pdf.js',
   'checklist/style.css',
   'inventory/index.html',

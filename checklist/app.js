@@ -2,8 +2,9 @@ import {
   CHECKLIST_KEY, exportChecklists, photoIdsForList, readAttachedPhotos, readLists, releasePhotos,
   replaceChecklists, tidyPhotos, validateChecklistBackup, writeLists
 } from './store.js?v=27';
-import { createPdf } from './pdf.js?v=27';
+import { createPdf } from './pdf.js?v=29';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
+import { webLinks } from './links.js?v=29';
 
 const $ = id => document.getElementById(id);
 const app = $('app');
@@ -74,19 +75,11 @@ function noteLinks(control) {
   function update() {
     const destinations = new Set();
     links.replaceChildren();
-    for (const match of control.value.matchAll(/\bhttps?:\/\/[^\s<>"'「」『』【】〈〉《》（）［］｛｝、。！？]+/giu)) {
-      let address = match[0].replace(/[.,;:]+$/u, '');
-      let extraClosing = (address.match(/\)/g)?.length ?? 0) - (address.match(/\(/g)?.length ?? 0);
-      while (extraClosing > 0 && address.endsWith(')')) {
-        address = address.slice(0, -1);
-        extraClosing--;
-      }
-      let url;
-      try { url = new URL(address); } catch { continue; }
-      if (destinations.has(url.href)) continue;
-      destinations.add(url.href);
-      const link = node('a', address);
-      link.href = url.href;
+    for (const { text, href } of webLinks(control.value)) {
+      if (destinations.has(href)) continue;
+      destinations.add(href);
+      const link = node('a', text);
+      link.href = href;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       links.append(container('li', undefined, link));

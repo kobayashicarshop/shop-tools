@@ -12,6 +12,9 @@ const wiring = '電源配線と固定を確認';
 const playback = '録画を再生して確認';
 const remarksLabel = '報告書の備考';
 const reportNote = 'お客様に操作方法を説明しました。';
+const itemUrl = 'https://example.test/manual/(tv)?p=1&lang=ja#details';
+const remarksUrl = 'https://example.test/register?ref=' + 'a'.repeat(170) + '&lang=ja#start';
+const reportRemarks = reportNote + '\n登録先（' + remarksUrl + '）';
 const key = 'worktools_checklists_v1';
 
 const btn = (page, name) => page.getByRole('button', { name, exact: true });
@@ -211,12 +214,12 @@ async function verifyPdfLayout(page) {
     await text(page, '追加する項目').fill(wiring + '\n' + playback);
     await btn(page, '入力した行を追加').click();
     await btn(page, '＋ 備考欄を追加').click();
-    await text(page, remarksLabel).fill(reportNote);
+    await text(page, remarksLabel).fill(reportRemarks);
     await btn(page, '実施記録を開く').click();
     const first = row(page, wiring);
     const last = row(page, playback);
     const remarks = page.locator('.remarks-panel');
-    assert.equal(await text(page, remarksLabel).inputValue(), reportNote);
+    assert.equal(await text(page, remarksLabel).inputValue(), reportRemarks);
     assert.match(await page.getByRole('progressbar').getAttribute('aria-valuetext'), /^0 \/ 2 /);
     const photos = await makePhotos(page);
     const picker = first.getByLabel(wiring + ' の写真を追加');
@@ -257,10 +260,10 @@ async function verifyPdfLayout(page) {
     assert.equal(await text(page, remarksLabel).count(), 0);
     await btn(page, '元に戻す').click();
     await thumbnails(remarks, 2);
-    assert.equal(await text(page, remarksLabel).inputValue(), reportNote);
+    assert.equal(await text(page, remarksLabel).inputValue(), reportRemarks);
     assert.equal(await page.getByRole('region', { name: '取付後の確認' }).locator('.record-item').count(), 2);
     await page.getByRole('checkbox', { name: wiring, exact: true }).check();
-    await text(page, wiring + ' の備考').fill('電源とアースの接続を撮影済み。');
+    await text(page, wiring + ' の備考').fill('電源とアースの接続を撮影済み。\n資料：' + itemUrl + '。');
     const originalState = await local(page);
     assert.equal(originalState[0].items[1].photos.length, 16);
     assert.equal(originalState[0].remarks.photos.length, 2);
@@ -270,7 +273,7 @@ async function verifyPdfLayout(page) {
     await thumbnails(first, 16);
     await thumbnails(last, 3);
     await thumbnails(remarks, 2);
-    assert.equal(await text(page, remarksLabel).inputValue(), reportNote);
+    assert.equal(await text(page, remarksLabel).inputValue(), reportRemarks);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert(await page.getByRole('checkbox', { name: wiring, exact: true }).isChecked());
     await first.getByRole('button', { name: '写真1を拡大', exact: true }).click();
@@ -346,7 +349,16 @@ async function verifyPdfLayout(page) {
     const bytes = fs.readFileSync(await pdf.path(), 'latin1');
     assert(bytes.startsWith('%PDF-1.4'));
     assert(Number(bytes.match(/\/Type \/Pages \/Count (\d+)/)?.[1]) >= 3, 'All photo rows span multiple report pages');
+    const annotations = [...bytes.matchAll(/\/Subtype \/Link \/Rect \[([^\]]+)\] \/Border \[0 0 0\] \/A << \/S \/URI \/URI \(((?:\\.|[^\\)])*)\) >>/g)];
+    const destinations = annotations.map(([, , uri]) => uri.replace(/\\([\\()])/g, '$1'));
+    assert.deepEqual([...new Set(destinations)], [itemUrl, remarksUrl]);
+    assert(destinations.filter(uri => uri === remarksUrl).length > 1, 'Each wrapped line links to the full URL');
+    for (const [, rect] of annotations) {
+      const [left, bottom, right, top] = rect.split(' ').map(Number);
+      assert(left < right && bottom < top && left >= 0 && bottom >= 0 && right <= 595.276 && top <= 841.89);
+    }
     const drawn = await page.evaluate(() => window.reportDrawings());
+    assert.equal(drawn.filter(entry => entry.color === '#24579b').map(entry => entry.text).join(''), itemUrl + remarksUrl);
     const remarksHeading = drawn.findIndex(entry => entry.text === '備考');
     const remarksText = drawn.findIndex(entry => entry.text === reportNote);
     assert(remarksHeading >= 0 && remarksHeading < remarksText);
@@ -362,7 +374,7 @@ async function verifyPdfLayout(page) {
     await openRecord(page, title, '複製');
     const copied = (await local(page)).find(list => list.title.endsWith('（コピー）'));
     assert.equal(copied.items[1].photos.length, 16);
-    assert.equal(copied.remarks.text, reportNote);
+    assert.equal(copied.remarks.text, reportRemarks);
     assert.deepEqual(copied.remarks.photos, originalState[0].remarks.photos);
     await btn(page, '‹ 一覧へ').click();
     const dedicated = await backup(page);
@@ -377,7 +389,7 @@ async function verifyPdfLayout(page) {
     await thumbnails(row(other, wiring), 16);
     await thumbnails(row(other, playback), 3);
     await thumbnails(other.locator('.remarks-panel'), 2);
-    assert.equal(await text(other, remarksLabel).inputValue(), reportNote);
+    assert.equal(await text(other, remarksLabel).inputValue(), reportRemarks);
     await other.goto(base + '/settings/');
     const unified = await backup(other);
     assert.equal(unified.version, 4);
