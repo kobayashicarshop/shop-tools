@@ -68,6 +68,37 @@ function field(label, control) {
   return container('label', 'field', node('span', label), control);
 }
 
+function noteLinks(control) {
+  const links = node('ul', undefined, 'note-links');
+
+  function update() {
+    const destinations = new Set();
+    links.replaceChildren();
+    for (const match of control.value.matchAll(/\bhttps?:\/\/[^\s<>"'「」『』【】〈〉《》（）［］｛｝、。！？]+/giu)) {
+      let address = match[0].replace(/[.,;:]+$/u, '');
+      let extraClosing = (address.match(/\)/g)?.length ?? 0) - (address.match(/\(/g)?.length ?? 0);
+      while (extraClosing > 0 && address.endsWith(')')) {
+        address = address.slice(0, -1);
+        extraClosing--;
+      }
+      let url;
+      try { url = new URL(address); } catch { continue; }
+      if (destinations.has(url.href)) continue;
+      destinations.add(url.href);
+      const link = node('a', address);
+      link.href = url.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      links.append(container('li', undefined, link));
+    }
+    links.hidden = destinations.size === 0;
+  }
+
+  control.addEventListener('input', update);
+  update();
+  return links;
+}
+
 function checkbox(checked, text, className = '') {
   const control = input('', 'checkbox');
   control.checked = checked;
@@ -548,7 +579,7 @@ function renderEditor(initial) {
         const note = area(item.note, 1);
         bindField(name, id, 'text', item.id);
         bindField(note, id, 'note', item.id);
-        block.append(container('div', 'editor-entry editor-item', field('項目名', name), field('備考', note),
+        block.append(container('div', 'editor-entry editor-item', field('項目名', name), field('備考', note), noteLinks(note),
           container('div', 'row item-actions',
             moveButton(item, -1, index > 0), moveButton(item, 1, index < list.items.length - 1),
             button('ここから区分', () => addOne(true, all => all.indexOf(getById(all, item.id)))),
@@ -867,7 +898,7 @@ function remarksPanel(listId) {
     bindField(note, listId, 'text', remarks.id);
     panel.replaceChildren(container('div', 'remarks-body',
       container('div', 'row remarks-heading', node('h3', label), remove),
-      note, photoPanel(listId, remarks, label, note), help));
+      note, noteLinks(note), photoPanel(listId, remarks, label, note), help));
     syncBusy();
     return note;
   }
@@ -928,7 +959,7 @@ function renderRecord(initial) {
     bindField(note, id, 'note', item.id);
     const noteField = field('備考', note);
     noteField.classList.add('record-note');
-    const entry = container('div', 'record-item', label, noteField, photoPanel(id, item, text, note));
+    const entry = container('div', 'record-item', label, noteField, noteLinks(note), photoPanel(id, item, text, note));
     entries.set(item.id, { entry, control, complete });
     control.addEventListener('change', () => {
       const before = initialItemState(item.id);

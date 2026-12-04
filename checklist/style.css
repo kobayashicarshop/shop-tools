@@ -301,6 +301,25 @@ input[type="date"] {
   white-space: nowrap;
 }
 .record-note { margin: 4px 0 8px; gap: 4px; }
+.note-links {
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.note-links a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 7px 0;
+  color: #24579b;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}
+.note-links a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .photo-actions .file {
   border-color: var(--line);
   background: var(--soft);
@@ -388,6 +407,7 @@ html:has(.record-progress) { scroll-padding-top: calc(4.75rem + env(safe-area-in
 .remarks-body { display: grid; gap: 8px; min-width: 0; }
 .remarks-heading { justify-content: space-between; }
 .remarks-heading h3, .remarks-body > .hint { margin: 0; }
+.remarks-body > .note-links { margin: 0; }
 .report-actions .primary { width: 100%; }
 .report-actions .primary[data-task-blocked] {
   border-color: var(--line);
