@@ -52,7 +52,7 @@ async function inventoryApi(){
 }
 async function checklistApi(){
  try{
-  if(!checklistModule)checklistModule=import('../checklist/store.js?v=13');
+  if(!checklistModule)checklistModule=import('../checklist/store.js?v=27');
   return await checklistModule;
  }catch(_){throw Error('チェックリスト機能を読み込めませんでした。ページを開き直してから再度お試しください。')}
 }

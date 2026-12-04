@@ -384,6 +384,10 @@ html:has(.record-progress) { scroll-padding-top: calc(4.75rem + env(safe-area-in
 }
 
 .report-actions { margin-top: 20px; }
+.report-actions .remarks-panel { margin-bottom: 12px; }
+.remarks-body { display: grid; gap: 8px; min-width: 0; }
+.remarks-heading { justify-content: space-between; }
+.remarks-heading h3, .remarks-body > .hint { margin: 0; }
 .report-actions .primary { width: 100%; }
 .report-actions .primary[data-task-blocked] {
   border-color: var(--line);

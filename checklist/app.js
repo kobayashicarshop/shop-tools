@@ -1,8 +1,8 @@
 import {
-  CHECKLIST_KEY, exportChecklists, readAttachedPhotos, readLists, releasePhotos, replaceChecklists,
-  tidyPhotos, validateChecklistBackup, writeLists
-} from './store.js?v=13';
-import { createPdf } from './pdf.js?v=24';
+  CHECKLIST_KEY, exportChecklists, photoIdsForList, readAttachedPhotos, readLists, releasePhotos,
+  replaceChecklists, tidyPhotos, validateChecklistBackup, writeLists
+} from './store.js?v=27';
+import { createPdf } from './pdf.js?v=27';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 
 const $ = id => document.getElementById(id);
@@ -154,6 +154,10 @@ function getById(entries, id) {
   return entry;
 }
 
+function getEntry(list, id) {
+  return list.remarks?.id === id ? list.remarks : getById(list.items, id);
+}
+
 function commit(update) {
   try {
     const current = readLists();
@@ -182,12 +186,12 @@ function updateList(id, update) {
   });
 }
 
-function bindField(control, listId, key, itemId) {
+function bindField(control, listId, key, entryId) {
   control.addEventListener('input', () => {
     const value = control.value;
-    pending.set(JSON.stringify([listId, itemId, key]), current => {
+    pending.set(JSON.stringify([listId, entryId, key]), current => {
       const list = getById(current, listId);
-      const entry = itemId ? getById(list.items, itemId) : list;
+      const entry = entryId ? getEntry(list, entryId) : list;
       entry[key] = value;
       list.updated = new Date().toISOString();
     });
@@ -375,6 +379,7 @@ function copyList(id, kind) {
       updated: new Date().toISOString(),
       items: source.items.map(item => ({ ...item, id: newId() }))
     };
+    if (source.remarks) copy.remarks = { ...source.remarks, id: newId() };
     if (kind === 'duplicate') {
       copy.title = titleOf(source) + '（コピー）';
     } else {
@@ -409,7 +414,7 @@ function deleteList(id) {
     }).ok;
     if (restored) refreshList?.();
     return restored;
-  }, () => releasePhotos(removed.items.flatMap(item => item.photos ?? [])));
+  }, () => releasePhotos(photoIdsForList(removed)));
 }
 
 function searchValue(text) {
@@ -446,7 +451,8 @@ function renderList() {
     if (loadFailed) return;
     const term = searchValue(query.trim());
     const matches = lists.filter(list => list.template === template && (!term || [
-      titleOf(list), list.target, list.description, list.date, ...list.items.flatMap(item => [item.text, item.note])
+      titleOf(list), list.target, list.description, list.date, list.remarks?.text ?? '',
+      ...list.items.flatMap(item => [item.text, item.note])
     ].some(text => searchValue(text).includes(term)))).sort((a, b) => b.updated.localeCompare(a.updated));
     if (term && matches.length) resultCount.textContent = matches.length + ' 件見つかりました';
 
@@ -643,7 +649,7 @@ function renderEditor(initial) {
   const addSection = button('＋ 区分を追加', () => addOne(true, items => items.length));
   const structure = container('section', 'card',
     container('div', 'row editor-heading', node('h2', '項目と区分'), addSection), entries);
-  app.append(actions, top, structure);
+  app.append(actions, top, structure, container('section', 'card', remarksPanel(id)));
   drawItems();
 }
 
@@ -652,9 +658,8 @@ function clearPhotoUrls(urls) {
   urls.clear();
 }
 
-function photoPanel(listId, initial) {
-  const itemId = initial.id;
-  const title = itemText(initial);
+function photoPanel(listId, initial, title, pasteTarget) {
+  const entryId = initial.id;
   const gallery = node('div', undefined, 'photo-grid');
   const status = node('span', undefined, 'photo-status hint');
   status.setAttribute('role', 'status');
@@ -663,13 +668,16 @@ function photoPanel(listId, initial) {
   upload.multiple = true;
   upload.dataset.task = '';
   upload.setAttribute('aria-label', title + ' の写真を追加');
-  upload.addEventListener('change', async () => {
+  upload.addEventListener('change', () => {
     const files = [...upload.files];
     upload.value = '';
-    if (!files.length || busy) return;
-    const task = runTask(() => attach(files));
-    photoWrite = task;
-    try { await task; } finally { if (photoWrite === task) photoWrite = undefined; }
+    void attachPhotos(files);
+  });
+  pasteTarget.addEventListener('paste', event => {
+    const files = [...(event.clipboardData?.files ?? [])].filter(file => file.type.startsWith('image/'));
+    if (!files.length) return;
+    event.preventDefault();
+    void attachPhotos(files);
   });
   const picker = container('label', 'file', node('span', '写真を追加'), upload);
   const controls = container('div', 'row photo-actions', picker, status);
@@ -677,7 +685,16 @@ function photoPanel(listId, initial) {
   let renderVersion = 0;
 
   function latestIds() {
-    return lists.find(list => list.id === listId)?.items.find(item => item.id === itemId)?.photos ?? [];
+    const list = lists.find(list => list.id === listId);
+    const entry = list?.remarks?.id === entryId ? list.remarks : list?.items.find(item => item.id === entryId);
+    return entry?.photos ?? [];
+  }
+
+  async function attachPhotos(files) {
+    if (!files.length || busy) return;
+    const task = runTask(() => attach(files));
+    photoWrite = task;
+    try { await task; } finally { if (photoWrite === task) photoWrite = undefined; }
   }
 
   function showPhotoCount(count) {
@@ -700,8 +717,8 @@ function photoPanel(listId, initial) {
       status.textContent = '写真を保存中…';
       const ids = await putPhotoFiles(photos);
       const saved = updateList(listId, list => {
-        const item = getById(list.items, itemId);
-        item.photos = [...(item.photos ?? []), ...ids];
+        const entry = getEntry(list, entryId);
+        entry.photos = [...(entry.photos ?? []), ...ids];
       }).ok;
       if (!saved) { releasePhotos(ids); return; }
       void draw(latestIds());
@@ -729,26 +746,30 @@ function photoPanel(listId, initial) {
     $('photo-remove').onclick = () => {
       dialog.close();
       const removed = updateList(listId, list => {
-        const item = getById(list.items, itemId);
-        const ids = item.photos ?? [];
+        const entry = getEntry(list, entryId);
+        const ids = entry.photos ?? [];
         const position = ids.indexOf(id);
         if (position < 0) throw new Error('写真が見つかりません。');
-        item.photos = ids.filter(photoId => photoId !== id);
+        entry.photos = ids.filter(photoId => photoId !== id);
         return position;
       });
       if (!removed.ok) return;
       void draw(latestIds());
       offerUndo('写真を削除しました', () => {
         const restored = updateList(listId, list => {
-          const item = getById(list.items, itemId);
-          const ids = item.photos ?? [];
+          const entry = getEntry(list, entryId);
+          const ids = entry.photos ?? [];
           if (!ids.includes(id)) ids.splice(removed.result, 0, id);
-          item.photos = ids;
+          entry.photos = ids;
         }).ok;
-        if (restored && panel.isConnected) void draw(latestIds());
+        if (restored) {
+          if (panel.isConnected) void draw(latestIds());
+          else if (selectedList()?.id === listId) render();
+        }
         return restored;
       }, () => {
-        if (!selectedList()?.items.some(item => item.photos?.includes(id))) {
+        const selected = selectedList();
+        if (!selected || !photoIdsForList(selected).includes(id)) {
           const objectUrl = photoUrls.get(id);
           if (objectUrl) URL.revokeObjectURL(objectUrl);
           photoUrls.delete(id);
@@ -789,6 +810,69 @@ function photoPanel(listId, initial) {
   }
 
   void draw(initial.photos ?? []);
+  return panel;
+}
+
+function remarksPanel(listId) {
+  const panel = node('div', undefined, 'remarks-panel');
+
+  function addRemarks() {
+    if (busy || !updateList(listId, list => { list.remarks ??= { id: newId(), text: '' }; }).ok) return;
+    draw()?.focus();
+    saveNotice();
+  }
+
+  function removeRemarks(id) {
+    if (busy) return;
+    const { ok, result: remarks } = updateList(listId, list => {
+      const entry = list.remarks;
+      if (entry?.id !== id) throw new Error('備考欄が見つかりません。');
+      delete list.remarks;
+      return entry;
+    });
+    if (!ok) return;
+    draw()?.focus();
+    offerUndo('備考欄を削除しました', () => {
+      const restored = updateList(listId, list => {
+        if (list.remarks) throw new Error('すでに別の備考欄があります。');
+        list.remarks = remarks;
+      }).ok;
+      if (restored) {
+        if (panel.isConnected) draw();
+        else if (selectedList()?.id === listId) render();
+        else refreshList?.();
+      }
+      return restored;
+    }, () => releasePhotos(remarks.photos));
+  }
+
+  function draw() {
+    const remarks = lists.find(list => list.id === listId)?.remarks;
+    if (!remarks) {
+      const add = button('＋ 備考欄を追加', addRemarks, 'accent');
+      add.dataset.task = '';
+      syncTask(add);
+      panel.replaceChildren(add);
+      return add;
+    }
+
+    const label = '報告書の備考';
+    const note = area(remarks.text, 3, '特記事項などを入力');
+    const remove = button('備考欄を削除', () => removeRemarks(remarks.id), 'danger');
+    const help = node('p', 'コピーした画像は備考欄に貼り付けられます。', 'hint');
+    help.id = 'remarks-photo-help';
+    note.setAttribute('aria-label', label);
+    note.setAttribute('aria-describedby', help.id);
+    remove.dataset.task = '';
+    bindField(note, listId, 'text', remarks.id);
+    panel.replaceChildren(container('div', 'remarks-body',
+      container('div', 'row remarks-heading', node('h3', label), remove),
+      note, photoPanel(listId, remarks, label, note), help));
+    syncBusy();
+    return note;
+  }
+
+  draw();
   return panel;
 }
 
@@ -844,7 +928,7 @@ function renderRecord(initial) {
     bindField(note, id, 'note', item.id);
     const noteField = field('備考', note);
     noteField.classList.add('record-note');
-    const entry = container('div', 'record-item', label, noteField, photoPanel(id, item));
+    const entry = container('div', 'record-item', label, noteField, photoPanel(id, item, text, note));
     entries.set(item.id, { entry, control, complete });
     control.addEventListener('change', () => {
       const before = initialItemState(item.id);
@@ -910,7 +994,7 @@ function renderRecord(initial) {
   reportHint.id = 'report-requirement';
   reportHint.setAttribute('role', 'status');
   pdfButton.setAttribute('aria-describedby', reportHint.id);
-  const report = container('section', 'card report-actions', reportTitle, reportHint, pdfButton);
+  const report = container('section', 'card report-actions', reportTitle, remarksPanel(id), reportHint, pdfButton);
   const jumpToReport = button('報告書へ', () => {
     const behavior = reduceMotion.matches ? 'auto' : 'smooth';
     report.scrollIntoView({ behavior, block: 'start' });
@@ -1008,9 +1092,11 @@ async function exportPdf(id, control) {
     list.target.trim() && '対象名：' + list.target,
     list.date && '実施日：' + list.date
   ].filter(Boolean);
-  const files = await readAttachedPhotos(groups.flatMap(group => group.items));
+  const attachments = groups.flatMap(group => group.items);
+  if (list.remarks) attachments.push(list.remarks);
+  const files = await readAttachedPhotos(attachments);
   try {
-    const data = { title, description: list.description, metadata, groups };
+    const data = { title, description: list.description, metadata, groups, remarks: list.remarks };
     const pdf = await createPdf(data, files, percent => {
       const progress = percent + '%';
       if (control.style.getPropertyValue('--task-progress') === progress) return;

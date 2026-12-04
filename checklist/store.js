@@ -21,7 +21,12 @@ export function validateLists(lists) {
       throw new Error('チェックリストの形式または項目数が不正です（1件につき最大2,000項目）。');
     }
     ids.add(list.id);
-    const itemIds = new Set();
+    const { remarks } = list;
+    if (remarks !== undefined && (!remarks || typeof remarks.id !== 'string' || !remarks.id ||
+        typeof remarks.text !== 'string' || (remarks.photos !== undefined && !validPhotoIds(remarks.photos)))) {
+      throw new Error('報告書の備考欄の形式が不正です。');
+    }
+    const itemIds = new Set(remarks ? [remarks.id] : []);
     for (const item of list.items) {
       if (!item || typeof item.id !== 'string' || !item.id || itemIds.has(item.id) ||
           typeof item.text !== 'string' || typeof item.note !== 'string' ||
@@ -43,12 +48,14 @@ export function writeLists(lists) {
   localStorage.setItem(CHECKLIST_KEY, JSON.stringify(validateLists(lists)));
 }
 
+export function photoIdsForList({ items, remarks }) {
+  return items.flatMap(item => item.photos ?? []).concat(remarks?.photos ?? []);
+}
+
 function referencedPhotos(lists) {
   const refs = new Set();
-  for (const { items } of lists) {
-    for (const item of items) {
-      for (const id of item.photos ?? []) refs.add(id);
-    }
+  for (const list of lists) {
+    for (const id of photoIdsForList(list)) refs.add(id);
   }
   return refs;
 }
@@ -73,8 +80,8 @@ function base64(blob) {
   });
 }
 
-export async function readAttachedPhotos(items) {
-  const ids = [...new Set(items.flatMap(item => item.photos ?? []))];
+export async function readAttachedPhotos(entries) {
+  const ids = [...new Set(entries.flatMap(entry => entry.photos ?? []))];
   const files = await readPhotoFiles(ids);
   if (files.size !== ids.length) throw new Error('一部の写真を読み込めませんでした。写真の状態を確認してください。');
   return files;
@@ -116,7 +123,7 @@ export function validateChecklistBackup(backup) {
   if (backup.version === 2) {
     if (!Array.isArray(backup.photos)) throw new Error('写真のバックアップ形式が不正です。');
     for (const photo of backup.photos) {
-      if (!photo || !remaining.delete(photo.id)) throw new Error('写真とチェック項目の対応が不正です。');
+      if (!photo || !remaining.delete(photo.id)) throw new Error('写真の対応が不正です。');
       photos.set(photo.id, photoFromBackup(photo.jpeg));
     }
   }
@@ -129,10 +136,12 @@ export function validateChecklistBackup(backup) {
 export async function replaceChecklists({ lists, photos }) {
   const ids = await putPhotoFiles([...photos.values()]);
   const mapping = new Map([...photos.keys()].map((id, index) => [id, ids[index]]));
-  const restored = lists.map(list => ({
-    ...list,
-    items: list.items.map(item => item.photos ? { ...item, photos: item.photos.map(id => mapping.get(id)) } : item)
-  }));
+  const remap = entry => entry.photos ? { ...entry, photos: entry.photos.map(id => mapping.get(id)) } : entry;
+  const restored = lists.map(list => {
+    const copy = { ...list, items: list.items.map(remap) };
+    if (list.remarks) copy.remarks = remap(list.remarks);
+    return copy;
+  });
   let previous;
   let written;
   let detached = [];

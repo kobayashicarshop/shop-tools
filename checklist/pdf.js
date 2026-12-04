@@ -12,6 +12,7 @@ const PHOTO_WIDTH = (WIDTH - MARGIN * 2 - ITEM_INDENT - PHOTO_GAP * (PHOTO_COLUM
 const PHOTO_HEIGHT = 320;
 const A4 = '595.276 841.89';
 const FONT = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", Meiryo, sans-serif';
+const SECTION_COLOR = '#285f9e';
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja') : null;
 
 function* wrapText(ctx, text, width) {
@@ -68,14 +69,16 @@ function imagePdf(images) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-export async function createPdf({ title, description, metadata, groups }, files, onProgress) {
+export async function createPdf({ title, description, metadata, groups, remarks }, files, onProgress) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('PDFを作成できませんでした。');
   const images = [];
-  const steps = groups.flatMap(group => group.items).reduce((total, item) => total + 1 + (item.photos?.length ?? 0), 1);
+  const hasRemarks = Boolean(remarks?.text.trim() || remarks?.photos?.length);
+  const remarksSteps = hasRemarks ? 1 + (remarks.photos?.length ?? 0) : 0;
+  const steps = groups.flatMap(group => group.items).reduce((total, item) => total + 1 + (item.photos?.length ?? 0), 1 + remarksSteps);
   let drawn = 0;
   let y;
   function advance(count) {
@@ -164,7 +167,7 @@ export async function createPdf({ title, description, metadata, groups }, files,
     }
   }
   async function drawItem(item, sectionTitle) {
-    const section = sectionTitle ? textBlock(sectionTitle, { size: 34, bold: true, gap: 12, color: '#285f9e' }) : null;
+    const section = sectionTitle ? textBlock(sectionTitle, { size: 34, bold: true, gap: 12, color: SECTION_COLOR }) : null;
     const photos = item.photos ?? [];
     const note = item.note ? textBlock('備考：' + item.note, { size: 25, indent: ITEM_INDENT, gap: 12 }) : null;
     // Long notes follow the gallery so they do not separate the item from its first photos.
@@ -184,6 +187,22 @@ export async function createPdf({ title, description, metadata, groups }, files,
     if (photos.length) await drawPhotos(item.text, photos);
     if (note && !noteFirst) await drawText(note);
   }
+
+  async function drawRemarks({ text, photos = [] }) {
+    const heading = textBlock('備考', { size: 34, bold: true, gap: 12, color: SECTION_COLOR });
+    const note = text.trim() ? textBlock(text, { size: 25, indent: ITEM_INDENT, gap: 12 }) : null;
+    let lead = heading.height + (note?.lineHeight ?? 0);
+    if (photos.length && (!note || note.height <= PHOTO_HEIGHT / 2)) {
+      lead = heading.height + (note?.height ?? 0) + PHOTO_HEIGHT;
+    }
+    await ensureRoom(lead, 12);
+    if (y > MARGIN) y += 12;
+    await drawText(heading);
+    if (note) await drawText(note);
+    if (photos.length) await drawPhotos('備考', photos);
+    advance(1);
+  }
+
   try {
     advance(0);
     startPage();
@@ -197,6 +216,7 @@ export async function createPdf({ title, description, metadata, groups }, files,
         advance(1);
       }
     }
+    if (hasRemarks) await drawRemarks(remarks);
     await finishPage();
     return imagePdf(images);
   } finally {

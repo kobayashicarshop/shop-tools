@@ -10,6 +10,8 @@ const total = 19;
 const title = 'ドライブレコーダー取付';
 const wiring = '電源配線と固定を確認';
 const playback = '録画を再生して確認';
+const remarksLabel = '報告書の備考';
+const reportNote = 'お客様に操作方法を説明しました。';
 const key = 'worktools_checklists_v1';
 
 const btn = (page, name) => page.getByRole('button', { name, exact: true });
@@ -50,6 +52,17 @@ async function thumbnails(panel, expected) {
   await panel.locator('.photo-thumb').nth(expected - 1).waitFor();
   assert.equal(await panel.locator('.photo-thumb').count(), expected);
   assert.equal(await panel.locator('.photo-thumb img').count(), expected);
+}
+
+async function pastePhoto(field, photo) {
+  const handled = await field.evaluate((input, { name, type, bytes }) => {
+    const clipboard = new DataTransfer();
+    const contents = Uint8Array.from(atob(bytes), character => character.charCodeAt(0));
+    clipboard.items.add(new File([contents], name, { type }));
+    input.focus();
+    return !input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clipboard }));
+  }, { name: photo.name, type: photo.mimeType, bytes: photo.buffer.toString('base64') });
+  assert(handled, 'An image pasted into the note is handled as a photo');
 }
 
 async function makePhotos(page) {
@@ -197,9 +210,14 @@ async function verifyPdfLayout(page) {
     await page.locator('summary', { hasText: '複数行から一括追加' }).click();
     await text(page, '追加する項目').fill(wiring + '\n' + playback);
     await btn(page, '入力した行を追加').click();
+    await btn(page, '＋ 備考欄を追加').click();
+    await text(page, remarksLabel).fill(reportNote);
     await btn(page, '実施記録を開く').click();
     const first = row(page, wiring);
     const last = row(page, playback);
+    const remarks = page.locator('.remarks-panel');
+    assert.equal(await text(page, remarksLabel).inputValue(), reportNote);
+    assert.match(await page.getByRole('progressbar').getAttribute('aria-valuetext'), /^0 \/ 2 /);
     const photos = await makePhotos(page);
     const picker = first.getByLabel(wiring + ' の写真を追加');
     assert.equal(await first.locator('input[type=file]').count(), 1);
@@ -227,18 +245,33 @@ async function verifyPdfLayout(page) {
     await picker.setInputFiles([...photos.slice(11, 16), { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('invalid') }]);
     await thumbnails(first, 16);
     assert((await page.locator('#toast').textContent()).includes('1枚を読み込めませんでした'));
-    await last.getByLabel(playback + ' の写真を追加').setInputFiles(photos.slice(16, total));
+    await last.getByLabel(playback + ' の写真を追加').setInputFiles(photos.slice(16, 18));
+    await thumbnails(last, 2);
+    await pastePhoto(text(page, playback + ' の備考'), photos[18]);
     await thumbnails(last, 3);
+    await remarks.locator('input[type=file]').setInputFiles(photos.slice(0, 1));
+    await thumbnails(remarks, 1);
+    await pastePhoto(text(page, remarksLabel), photos[1]);
+    await thumbnails(remarks, 2);
+    await btn(page, '備考欄を削除').click();
+    assert.equal(await text(page, remarksLabel).count(), 0);
+    await btn(page, '元に戻す').click();
+    await thumbnails(remarks, 2);
+    assert.equal(await text(page, remarksLabel).inputValue(), reportNote);
     assert.equal(await page.getByRole('region', { name: '取付後の確認' }).locator('.record-item').count(), 2);
     await page.getByRole('checkbox', { name: wiring, exact: true }).check();
     await text(page, wiring + ' の備考').fill('電源とアースの接続を撮影済み。');
     const originalState = await local(page);
     assert.equal(originalState[0].items[1].photos.length, 16);
+    assert.equal(originalState[0].remarks.photos.length, 2);
     assert(!JSON.stringify(originalState).includes('data:image'));
 
     await page.reload();
     await thumbnails(first, 16);
     await thumbnails(last, 3);
+    await thumbnails(remarks, 2);
+    assert.equal(await text(page, remarksLabel).inputValue(), reportNote);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert(await page.getByRole('checkbox', { name: wiring, exact: true }).isChecked());
     await first.getByRole('button', { name: '写真1を拡大', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('#photo-full').naturalWidth > 0);
@@ -271,6 +304,21 @@ async function verifyPdfLayout(page) {
     await lastCheck.check();
     assert.equal(await last.isVisible(), false);
     await page.evaluate(() => {
+      const drawings = [];
+      const graphics = CanvasRenderingContext2D.prototype;
+      const { fillText, drawImage } = graphics;
+      graphics.fillText = function (value, ...args) {
+        if (this.canvas.width === 1240) drawings.push({ text: value, color: this.fillStyle });
+        fillText.call(this, value, ...args);
+      };
+      graphics.drawImage = function (...args) {
+        if (this.canvas.width === 1240) drawings.push({ photo: true });
+        drawImage.apply(this, args);
+      };
+      window.reportDrawings = () => {
+        Object.assign(graphics, { fillText, drawImage });
+        return drawings;
+      };
       const toBlob = HTMLCanvasElement.prototype.toBlob;
       HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
         HTMLCanvasElement.prototype.toBlob = toBlob;
@@ -298,16 +346,29 @@ async function verifyPdfLayout(page) {
     const bytes = fs.readFileSync(await pdf.path(), 'latin1');
     assert(bytes.startsWith('%PDF-1.4'));
     assert(Number(bytes.match(/\/Type \/Pages \/Count (\d+)/)?.[1]) >= 3, 'All photo rows span multiple report pages');
+    const drawn = await page.evaluate(() => window.reportDrawings());
+    const remarksHeading = drawn.findIndex(entry => entry.text === '備考');
+    const remarksText = drawn.findIndex(entry => entry.text === reportNote);
+    assert(remarksHeading >= 0 && remarksHeading < remarksText);
+    assert.equal(drawn[remarksHeading].color, '#285f9e');
+    assert.equal(drawn.slice(remarksText + 1).filter(entry => entry.photo).length, 2, 'Both remarks photos appear under the note in the PDF');
     if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'photo-report.pdf'));
     await verifyPdfLayout(page);
     await btn(page, '‹ 一覧へ').click();
+    const search = page.getByRole('searchbox');
+    await search.fill(reportNote);
+    assert.equal(await page.locator('.list-card').count(), 1, 'Search includes the report remarks');
+    await search.fill('');
     await openRecord(page, title, '複製');
-    assert.equal((await local(page)).find(list => list.title.endsWith('（コピー）')).items[1].photos.length, 16);
+    const copied = (await local(page)).find(list => list.title.endsWith('（コピー）'));
+    assert.equal(copied.items[1].photos.length, 16);
+    assert.equal(copied.remarks.text, reportNote);
+    assert.deepEqual(copied.remarks.photos, originalState[0].remarks.photos);
     await btn(page, '‹ 一覧へ').click();
     const dedicated = await backup(page);
     assert.equal(dedicated.type, 'worktools_checklists');
     assert.equal(dedicated.version, 2);
-    assert.equal(dedicated.photos.length, total, 'A duplicated record references the same saved files');
+    assert.equal(dedicated.photos.length, total + 2, 'A duplicated record references the same saved files');
     assert(dedicated.photos.every(photo => photo.jpeg.startsWith('/9j/')));
 
     const other = await openPage(await openContext());
@@ -315,6 +376,8 @@ async function verifyPdfLayout(page) {
     await openRecord(other);
     await thumbnails(row(other, wiring), 16);
     await thumbnails(row(other, playback), 3);
+    await thumbnails(other.locator('.remarks-panel'), 2);
+    assert.equal(await text(other, remarksLabel).inputValue(), reportNote);
     await other.goto(base + '/settings/');
     const unified = await backup(other);
     assert.equal(unified.version, 4);
@@ -325,7 +388,8 @@ async function verifyPdfLayout(page) {
     await restore(other, legacy);
     assert.deepEqual(await local(other), before, 'A prior unified backup preserves attached photos');
 
-    const damaged = { ...unified, checklists: { ...unified.checklists, photos: unified.checklists.photos.slice(1) } };
+    const missingPhoto = before.find(list => list.title === title).remarks.photos[0];
+    const damaged = { ...unified, checklists: { ...unified.checklists, photos: unified.checklists.photos.filter(photo => photo.id !== missingPhoto) } };
     await restore(other, damaged, false);
     assert.deepEqual(await local(other), before, 'Missing photo data cannot replace the stored checklist');
     await other.evaluate(() => {
@@ -345,7 +409,7 @@ async function verifyPdfLayout(page) {
     assert.deepEqual(restored.checklists.photos.map(photo => photo.jpeg), dedicated.photos.map(photo => photo.jpeg));
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
-    console.log('PASS: 19 attached photos, reload, photo controls, report progress, uniform photo rows, page breaks and backups');
+    console.log('PASS: item and remarks photos from files and paste, reload and undo, report layout and progress, and backups');
   } finally {
     await browser.close();
   }

@@ -130,7 +130,8 @@ async function checkLayout(page) {
     await button('実施記録を開く').click();
     assert(await group('動作の確認').getByRole('checkbox', { name: 'ＧＰＳの動作' }).isVisible());
     assert(await group('最終確認').getByRole('checkbox', { name: '配線の固定' }).isVisible());
-    assert.equal(await page.locator('.report-actions button').count(), 1);
+    assert.equal(await page.locator('.report-actions button.primary').count(), 1);
+    assert(await button('＋ 備考欄を追加').isVisible());
     assert(await pdfButton.isDisabled());
     const progressColor = () => page.locator('.record-progress .progress-bar').evaluate(bar => getComputedStyle(bar).backgroundColor);
     assert.equal(await progressColor(), 'rgb(102, 102, 102)', 'No checks uses neutral gray');
@@ -229,6 +230,8 @@ async function checkLayout(page) {
     await text('追加する項目').fill('写真を撮影\nＧＰＳの動作\n配線の固定');
     await button('入力した行を追加').click();
     await text('備考').nth(1).fill('規定の確認手順');
+    await button('＋ 備考欄を追加').click();
+    await text('報告書の備考').fill('お客様にお伝えする事項');
     await button('‹ 一覧へ').click();
     assert.equal(await button('テンプレート').getAttribute('aria-pressed'), 'true');
     assert.equal(await card(label).count(), 1);
@@ -236,6 +239,7 @@ async function checkLayout(page) {
     assert.equal(await text('対象名').inputValue(), '');
     assert(await group('動作の確認').isVisible(), 'Reusing a template preserves its sections');
     assert.equal(await text('ＧＰＳの動作 の備考').inputValue(), '規定の確認手順');
+    assert.equal(await text('報告書の備考').inputValue(), 'お客様にお伝えする事項');
     await text('対象名').fill('再利用した記録');
     await check('写真を撮影').check();
     await button('‹ 一覧へ').click();
