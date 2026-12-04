@@ -118,10 +118,10 @@ async function verifyPdfLayout(page) {
     const files = await readAttachedPhotos(items);
     const pages = [];
     const prototype = CanvasRenderingContext2D.prototype;
-    const { fillRect, fillText, drawImage } = prototype;
+    const { fillRect, fillText } = prototype;
     prototype.fillRect = function (x, y, w, h) {
-      if (x === 0 && y === 0 && w === this.canvas.width && h === this.canvas.height) {
-        pages.push({ text: [], frames: [], photos: [] });
+      if (x === 0 && y === 0 && w === 1240 && h === 1754) {
+        pages.push({ text: [], frames: [] });
       } else {
         pages.at(-1).frames.push({ x, y, w, h });
       }
@@ -131,14 +131,21 @@ async function verifyPdfLayout(page) {
       pages.at(-1).text.push({ value, y });
       fillText.call(this, value, x, y);
     };
-    prototype.drawImage = function (image, x, y, w, h) {
-      pages.at(-1).photos.push({ x, y, w, h, aspect: image.naturalWidth / image.naturalHeight });
-      drawImage.call(this, image, x, y, w, h);
-    };
     try {
       const pdf = await createPdf({
         title: '写真記録の配置確認', description: '', metadata: [], groups
       }, files);
+      const data = new TextDecoder().decode(await pdf.arrayBuffer());
+      const sizes = new Map([...data.matchAll(/(\d+) 0 obj\n<< \/Type \/XObject \/Subtype \/Image \/Width (\d+) \/Height (\d+)/g)]
+        .map(([, id, width, height]) => [id, Number(width) / Number(height)]));
+      const streams = [...data.matchAll(/q [^\n]+ \/Img Do Q\n([\s\S]*?)endstream/g)];
+      const sx = 595.276 / 1240, sy = 841.89 / 1754;
+      for (const [index, [, stream]] of streams.entries()) {
+        pages[index].photos = [...stream.matchAll(/q ([\d.]+) 0\.0000 0\.0000 ([\d.]+) ([\d.]+) ([\d.]+) cm \/Photo(\d+) Do Q/g)]
+          .map(([, w, h, x, y, id]) => ({
+            x: Number(x) / sx, y: 1754 - (Number(y) + Number(h)) / sy, w: Number(w) / sx, h: Number(h) / sy, aspect: sizes.get(id)
+          }));
+      }
       const preview = capturePreview ? await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result.split(',')[1]);
@@ -147,7 +154,7 @@ async function verifyPdfLayout(page) {
       }) : null;
       return { pages, preview };
     } finally {
-      Object.assign(prototype, { fillRect, fillText, drawImage });
+      Object.assign(prototype, { fillRect, fillText });
     }
   }, { key, capturePreview: Boolean(outputDir) });
 
@@ -309,17 +316,17 @@ async function verifyPdfLayout(page) {
     await page.evaluate(() => {
       const drawings = [];
       const graphics = CanvasRenderingContext2D.prototype;
-      const { fillText, drawImage } = graphics;
+      const { fillText, fillRect } = graphics;
       graphics.fillText = function (value, ...args) {
-        if (this.canvas.width === 1240) drawings.push({ text: value, color: this.fillStyle });
+        if (this.canvas.width === 2480) drawings.push({ text: value, color: this.fillStyle });
         fillText.call(this, value, ...args);
       };
-      graphics.drawImage = function (...args) {
-        if (this.canvas.width === 1240) drawings.push({ photo: true });
-        drawImage.apply(this, args);
+      graphics.fillRect = function (...args) {
+        if (this.canvas.width === 2480 && args[3] === 320) drawings.push({ photo: true });
+        fillRect.apply(this, args);
       };
       window.reportDrawings = () => {
-        Object.assign(graphics, { fillText, drawImage });
+        Object.assign(graphics, { fillText, fillRect });
         return drawings;
       };
       const toBlob = HTMLCanvasElement.prototype.toBlob;
@@ -346,8 +353,10 @@ async function verifyPdfLayout(page) {
       verifyProgress()
     ]);
     assert.equal(pdf.suggestedFilename(), title + '_報告書.pdf');
-    const bytes = fs.readFileSync(await pdf.path(), 'latin1');
+    const file = fs.readFileSync(await pdf.path());
+    const bytes = file.toString('latin1');
     assert(bytes.startsWith('%PDF-1.4'));
+    assert.match(bytes, /\/Width 2480 \/Height 3508/, 'Report text is rendered at double the previous pixel density');
     assert(Number(bytes.match(/\/Type \/Pages \/Count (\d+)/)?.[1]) >= 3, 'All photo rows span multiple report pages');
     const annotations = [...bytes.matchAll(/\/Subtype \/Link \/Rect \[([^\]]+)\] \/Border \[0 0 0\] \/A << \/S \/URI \/URI \(((?:\\.|[^\\)])*)\) >>/g)];
     const destinations = annotations.map(([, , uri]) => uri.replace(/\\([\\()])/g, '$1'));
@@ -382,6 +391,8 @@ async function verifyPdfLayout(page) {
     assert.equal(dedicated.version, 2);
     assert.equal(dedicated.photos.length, total + 2, 'A duplicated record references the same saved files');
     assert(dedicated.photos.every(photo => photo.jpeg.startsWith('/9j/')));
+    assert(dedicated.photos.every(photo => file.includes(Buffer.from(photo.jpeg, 'base64'))),
+      'The PDF embeds each stored JPEG at its saved resolution and quality');
 
     const other = await openPage(await openContext());
     await restore(other, dedicated);

@@ -20,7 +20,7 @@ for (const asset of ['shared/tool-ui.css?v=26', 'shared/shell.css?v=25', 'receip
   'before-after-tsukurukun/style.css?v=26', 'inventory/app.js?v=26', 'inventory/style.css?v=26']) {
   assert(core.includes('./' + asset), 'Precache must include the current ' + asset);
 }
-for (const asset of ['./checklist/', './checklist/app.js?v=29', './checklist/store.js?v=27', './checklist/photos.js', './checklist/links.js?v=29', './checklist/pdf.js?v=29', './checklist/style.css?v=28']) {
+for (const asset of ['./checklist/', './checklist/app.js?v=30', './checklist/store.js?v=27', './checklist/photos.js', './checklist/links.js?v=29', './checklist/pdf.js?v=30', './checklist/style.css?v=28']) {
   assert(core.includes(asset), 'Precache must include ' + asset);
 }
 assert(!/\bskipWaiting\s*\(/.test(workerSource), 'Test must exercise the normal waiting-worker lifecycle');

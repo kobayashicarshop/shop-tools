@@ -1,8 +1,9 @@
-import { withPhotoImage } from './photos.js';
+import { encodePhoto } from './photos.js';
 import { webLinks } from './links.js?v=29';
 
 const WIDTH = 1240;
 const HEIGHT = 1754;
+const RENDER_SCALE = 2;
 const MARGIN = 76;
 const PAGE_BOTTOM = HEIGHT - MARGIN;
 const PAGE_BODY_HEIGHT = PAGE_BOTTOM - MARGIN;
@@ -13,6 +14,8 @@ const PHOTO_WIDTH = (WIDTH - MARGIN * 2 - ITEM_INDENT - PHOTO_GAP * (PHOTO_COLUM
 const PHOTO_HEIGHT = 320;
 const PDF_WIDTH = 595.276;
 const PDF_HEIGHT = 841.89;
+const PDF_X = PDF_WIDTH / WIDTH;
+const PDF_Y = PDF_HEIGHT / HEIGHT;
 const A4 = `${PDF_WIDTH} ${PDF_HEIGHT}`;
 const FONT = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", Meiryo, sans-serif';
 const SECTION_COLOR = '#285f9e';
@@ -38,6 +41,38 @@ function* wrapText(ctx, text, width) {
   }
 }
 
+async function jpegImage(blob) {
+  const header = new DataView(await blob.slice(0, 65536).arrayBuffer());
+  if (header.byteLength < 4 || header.getUint16(0) !== 0xffd8) return;
+  for (let offset = 2; offset + 3 < header.byteLength;) {
+    if (header.getUint8(offset++) !== 0xff) return;
+    while (offset < header.byteLength && header.getUint8(offset) === 0xff) offset++;
+    if (offset + 2 >= header.byteLength) return;
+    const marker = header.getUint8(offset++);
+    const length = header.getUint16(offset);
+    if (length < 2 || offset + length > header.byteLength) return;
+    // Normalize imported EXIF/Adobe JPEGs so orientation and color match the photo preview.
+    if ([0xe1, 0xee, 0xda, 0xd9].includes(marker)) return;
+    if (marker === 0xc0 || marker === 0xc2) {
+      if (length < 8 || header.getUint8(offset + 2) !== 8) return;
+      const height = header.getUint16(offset + 3);
+      const width = header.getUint16(offset + 5);
+      const components = header.getUint8(offset + 7);
+      if (width && height && length === 8 + 3 * components && (components === 1 || components === 3)) {
+        return { blob, width, height, colorSpace: components === 1 ? 'DeviceGray' : 'DeviceRGB' };
+      }
+      return;
+    }
+    offset += length;
+  }
+}
+
+async function photoImage(blob) {
+  const image = await jpegImage(blob) ?? await jpegImage(await encodePhoto(blob));
+  if (!image) throw new Error('写真を読み込めませんでした。');
+  return image;
+}
+
 // Use the device's own Japanese fonts, as in the photo report PDF.
 function imagePdf(pages) {
   const parts = [];
@@ -57,27 +92,43 @@ function imagePdf(pages) {
     }
     append('\nendobj\n');
   }
+  function writeImage(id, { blob, width, height, colorSpace = 'DeviceRGB' }) {
+    object(id, `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /${colorSpace} /BitsPerComponent 8 /Filter /DCTDecode /Length ${blob.size} >>`, blob);
+  }
 
   append('%PDF-1.4\n');
   object(1, '<< /Type /Catalog /Pages 2 0 R >>');
   const pageIds = pages.map((_, index) => 3 + index * 3);
-  let nextAnnotation = 3 + pageIds.length * 3;
+  let nextObject = 3 + pageIds.length * 3;
+  const photoObjects = new Map();
   object(2, `<< /Type /Pages /Count ${pages.length} /Kids [${pageIds.map(id => id + ' 0 R').join(' ')}] >>`);
-  pages.forEach(({ image, links }, index) => {
+  pages.forEach(({ image, links, photos }, index) => {
     const page = pageIds[index];
     const annotations = links.map(({ href, x, y, width, height }) => {
-      const id = nextAnnotation++;
-      const rect = [x * PDF_WIDTH / WIDTH, (HEIGHT - y - height) * PDF_HEIGHT / HEIGHT,
-        (x + width) * PDF_WIDTH / WIDTH, (HEIGHT - y) * PDF_HEIGHT / HEIGHT].map(n => n.toFixed(3)).join(' ');
+      const id = nextObject++;
+      const rect = [x * PDF_X, (HEIGHT - y - height) * PDF_Y,
+        (x + width) * PDF_X, (HEIGHT - y) * PDF_Y].map(n => n.toFixed(3)).join(' ');
       const uri = href.replace(/[\\()]/g, '\\$&');
       object(id, `<< /Type /Annot /Subtype /Link /Rect [${rect}] /Border [0 0 0] /A << /S /URI /URI (${uri}) >> >>`);
       return id + ' 0 R';
     });
     const annots = annotations.length ? ` /Annots [${annotations.join(' ')}]` : '';
-    object(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4}] /Resources << /XObject << /Img ${page + 2} 0 R >> >> /Contents ${page + 1} 0 R${annots} >>`);
-    const stream = `q ${PDF_WIDTH} 0 0 ${PDF_HEIGHT} 0 0 cm /Img Do Q\n`;
+    const resources = new Set();
+    let stream = `q ${PDF_WIDTH} 0 0 ${PDF_HEIGHT} 0 0 cm /Img Do Q\n`;
+    for (const { source, x, y, width, height } of photos) {
+      if (!photoObjects.has(source)) {
+        photoObjects.set(source, nextObject);
+        writeImage(nextObject++, source);
+      }
+      const id = photoObjects.get(source);
+      resources.add(`/Photo${id} ${id} 0 R`);
+      const matrix = [width * PDF_X, 0, 0, height * PDF_Y, x * PDF_X, (HEIGHT - y - height) * PDF_Y]
+        .map(n => n.toFixed(4)).join(' ');
+      stream += `q ${matrix} cm /Photo${id} Do Q\n`;
+    }
+    object(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4}] /Resources << /XObject << /Img ${page + 2} 0 R ${[...resources].join(' ')} >> >> /Contents ${page + 1} 0 R${annots} >>`);
     object(page + 1, `<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
-    object(page + 2, `<< /Type /XObject /Subtype /Image /Width ${WIDTH} /Height ${HEIGHT} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.size} >>`, image);
+    writeImage(page + 2, { blob: image, width: WIDTH * RENDER_SCALE, height: HEIGHT * RENDER_SCALE });
   });
   const xref = length;
   append(`xref\n0 ${offsets.length}\n0000000000 65535 f \n`);
@@ -88,17 +139,20 @@ function imagePdf(pages) {
 
 export async function createPdf({ title, description, metadata, groups, remarks }, files, onProgress) {
   const canvas = document.createElement('canvas');
-  canvas.width = WIDTH;
-  canvas.height = HEIGHT;
+  canvas.width = WIDTH * RENDER_SCALE;
+  canvas.height = HEIGHT * RENDER_SCALE;
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('PDFを作成できませんでした。');
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
   const pages = [];
+  const sources = new Map();
   const hasRemarks = Boolean(remarks?.text.trim() || remarks?.photos?.length);
   const remarksSteps = hasRemarks ? 1 + (remarks.photos?.length ?? 0) : 0;
   const steps = groups.flatMap(group => group.items).reduce((total, item) => total + 1 + (item.photos?.length ?? 0), 1 + remarksSteps);
   let drawn = 0;
   let y;
   let pageLinks;
+  let pagePhotos;
   function advance(count) {
     drawn += count;
     onProgress?.(Math.floor(drawn * 100 / steps));
@@ -110,6 +164,7 @@ export async function createPdf({ title, description, metadata, groups, remarks 
     ctx.textBaseline = 'top';
     y = MARGIN;
     pageLinks = [];
+    pagePhotos = [];
   }
   async function finishPage() {
     ctx.font = '22px ' + FONT;
@@ -117,9 +172,9 @@ export async function createPdf({ title, description, metadata, groups, remarks 
     ctx.textAlign = 'right';
     ctx.fillText(String(pages.length + 1), WIDTH - MARGIN, HEIGHT - 62);
     const image = await new Promise((resolve, reject) => {
-      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PDFを作成できませんでした。')), 'image/jpeg', .88);
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PDFを作成できませんでした。')), 'image/jpeg', .92);
     });
-    pages.push({ image, links: pageLinks });
+    pages.push({ image, links: pageLinks, photos: pagePhotos });
   }
   function textBlock(text, { size = 30, bold = false, indent = 0, gap = 10, checked, color = '#222', linkify = false } = {}) {
     text = text.replace(/\r\n?/g, '\n');
@@ -204,15 +259,18 @@ export async function createPdf({ title, description, metadata, groups, remarks 
         await drawText(textBlock(caption, { size: 25, bold: true, indent: ITEM_INDENT, gap: 8 }));
       }
       const row = photos.slice(index, index + PHOTO_COLUMNS);
-      await Promise.all(row.map((id, column) => withPhotoImage(files.get(id), image => {
+      const placements = await Promise.all(row.map(async (id, column) => {
+        if (!sources.has(id)) sources.set(id, photoImage(files.get(id)));
+        const source = await sources.get(id);
         const x = MARGIN + ITEM_INDENT + column * (PHOTO_WIDTH + PHOTO_GAP);
-        const scale = Math.min(PHOTO_WIDTH / image.naturalWidth, PHOTO_HEIGHT / image.naturalHeight);
-        const w = image.naturalWidth * scale;
-        const h = image.naturalHeight * scale;
+        const scale = Math.min(PHOTO_WIDTH / source.width, PHOTO_HEIGHT / source.height);
+        const width = source.width * scale;
+        const height = source.height * scale;
         ctx.fillStyle = '#f5f5f5';
         ctx.fillRect(x, y, PHOTO_WIDTH, PHOTO_HEIGHT);
-        ctx.drawImage(image, x + (PHOTO_WIDTH - w) / 2, y + (PHOTO_HEIGHT - h) / 2, w, h);
-      })));
+        return { source, x: x + (PHOTO_WIDTH - width) / 2, y: y + (PHOTO_HEIGHT - height) / 2, width, height };
+      }));
+      pagePhotos.push(...placements);
       advance(row.length);
       y += PHOTO_HEIGHT + (index + PHOTO_COLUMNS < photos.length ? PHOTO_GAP : 12);
     }
