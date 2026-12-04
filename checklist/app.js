@@ -2,7 +2,7 @@ import {
   CHECKLIST_KEY, exportChecklists, photoIdsForList, readAttachedPhotos, readLists, releasePhotos,
   replaceChecklists, tidyPhotos, validateChecklistBackup, writeLists
 } from './store.js?v=27';
-import { createPdf } from './pdf.js?v=31';
+import { ATTACHMENT_LIMIT, createPdf } from './pdf.js?v=32';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 import { webLinks } from './links.js?v=29';
 
@@ -984,8 +984,10 @@ function renderRecord(initial) {
     reset.disabled = !done;
     only.disabled = !total;
     const blocked = reportBlockReason({ total, done });
-    pdfButton.toggleAttribute('data-task-blocked', !!blocked);
-    syncTask(pdfButton);
+    for (const control of [pdfButton, attachmentButton]) {
+      control.toggleAttribute('data-task-blocked', !!blocked);
+      syncTask(control);
+    }
     if (reportHint.textContent !== blocked) reportHint.textContent = blocked;
     let visible = 0;
     for (const group of groups) {
@@ -1014,11 +1016,16 @@ function renderRecord(initial) {
   const pdfButton = taskButton('報告書PDFを作成', control => exportPdf(id, control), {
     workingLabel: 'PDFを作成中…', className: 'primary', completeLabel: 'PDFを作成しました'
   });
+  const attachmentButton = taskButton('添付用PDF（4MB以下）', control => exportPdf(id, control, true), {
+    workingLabel: '添付用PDFを作成中…', className: 'accent', completeLabel: '添付用PDFを作成しました'
+  });
   const reportHint = node('p', '', 'hint report-requirement');
   reportHint.id = 'report-requirement';
   reportHint.setAttribute('role', 'status');
   pdfButton.setAttribute('aria-describedby', reportHint.id);
-  const report = container('section', 'card report-actions', reportTitle, remarksPanel(id), reportHint, pdfButton);
+  attachmentButton.setAttribute('aria-describedby', reportHint.id);
+  const report = container('section', 'card report-actions', reportTitle, remarksPanel(id), reportHint,
+    container('div', 'report-buttons', pdfButton, attachmentButton));
   const jumpToReport = button('報告書へ', () => {
     const behavior = reduceMotion.matches ? 'auto' : 'smooth';
     report.scrollIntoView({ behavior, block: 'start' });
@@ -1105,7 +1112,7 @@ function completedRecord(id) {
   return list;
 }
 
-async function exportPdf(id, control) {
+async function exportPdf(id, control, attachment = false) {
   const list = completedRecord(id);
   const title = titleOf(list);
   const groups = recordGroups(list).map(({ section, items }) => ({
@@ -1127,11 +1134,18 @@ async function exportPdf(id, control) {
       control.dataset.taskProgress = '';
       control.style.setProperty('--task-progress', progress);
       control.textContent = 'PDFを作成中… ' + progress;
+    }, {
+      maxBytes: attachment ? ATTACHMENT_LIMIT : undefined,
+      onCompress() {
+        delete control.dataset.taskProgress;
+        control.style.removeProperty('--task-progress');
+        control.textContent = '4MB以下に調整中…';
+      }
     });
     completedRecord(id);
     const filename = title.replace(/[\x00-\x1f\\/:*?"<>|]+/g, '_').slice(0, 80);
-    download(pdf, filename + '_報告書.pdf');
-    notify('報告書PDFを作成しました');
+    download(pdf, filename + (attachment ? '_報告書_添付用.pdf' : '_報告書.pdf'));
+    notify(attachment ? '添付用PDFを作成しました（' + (pdf.size / 1_000_000).toFixed(2) + ' MB）' : '報告書PDFを作成しました');
   } finally {
     delete control.dataset.taskProgress;
     control.style.removeProperty('--task-progress');

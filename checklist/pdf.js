@@ -20,6 +20,7 @@ const A4 = `${PDF_WIDTH} ${PDF_HEIGHT}`;
 const FONT = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", Meiryo, sans-serif';
 const SECTION_COLOR = '#285f9e';
 const LINK_COLOR = '#24579b';
+export const ATTACHMENT_LIMIT = 4_000_000;
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja') : null;
 
 function* wrapText(ctx, text, width) {
@@ -85,7 +86,7 @@ function fitPhoto(x, y, pixelWidth, pixelHeight) {
 }
 
 // Use the device's own Japanese fonts, as in the photo report PDF.
-function imagePdf(pages) {
+function imagePdf(pages, replacements = new Map()) {
   const parts = [];
   const offsets = [0];
   let length = 0;
@@ -129,7 +130,7 @@ function imagePdf(pages) {
     for (const { source, x, y, width, height } of photos) {
       if (!photoObjects.has(source)) {
         photoObjects.set(source, nextObject);
-        writeImage(nextObject++, source);
+        writeImage(nextObject++, replacements.get(source) ?? source);
       }
       const id = photoObjects.get(source);
       resources.add(`/Photo${id} ${id} 0 R`);
@@ -139,7 +140,7 @@ function imagePdf(pages) {
     }
     object(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4}] /Resources << /XObject << /Img ${page + 2} 0 R ${[...resources].join(' ')} >> >> /Contents ${page + 1} 0 R${annots} >>`);
     object(page + 1, `<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
-    writeImage(page + 2, { blob: image, width: WIDTH * RENDER_SCALE, height: HEIGHT * RENDER_SCALE });
+    writeImage(page + 2, replacements.get(image) ?? image);
   });
   const xref = length;
   append(`xref\n0 ${offsets.length}\n0000000000 65535 f \n`);
@@ -148,7 +149,76 @@ function imagePdf(pages) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-export async function createPdf({ title, description, metadata, groups, remarks }, files, onProgress) {
+async function canvasJpeg(canvas, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PDFを作成できませんでした。')), 'image/jpeg', quality);
+  });
+}
+
+async function shrinkImage(source, canvas, edge, quality) {
+  try {
+    return await withPhotoImage(source.blob, async image => {
+      const scale = Math.min(1, edge / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext('2d', { alpha: false });
+      if (!ctx) return;
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return await jpegImage(await canvasJpeg(canvas, quality), true);
+    });
+  } catch {
+    // Other images can still free enough space if this one cannot be recompressed.
+    return undefined;
+  }
+}
+
+async function compactPdf(pages, pdf, maxBytes) {
+  const bySize = (a, b) => b.blob.size - a.blob.size;
+  const photos = [...new Set(pages.flatMap(page => page.photos.map(photo => photo.source)))].sort(bySize);
+  const backgrounds = pages.map(page => page.image).sort(bySize);
+  // Keep full photo resolution first, then reduce dimensions only if the file is still too large.
+  const levels = [
+    { photos: [1800, .86] },
+    { photos: [1800, .76] },
+    { photos: [1500, .78], pages: [3508, .80] },
+    { photos: [1200, .72], pages: [2800, .78] },
+    { photos: [960, .67], pages: [2300, .75] },
+    { photos: [720, .61], pages: [1754, .70] }
+  ];
+  const canvas = document.createElement('canvas');
+  const replacements = new Map();
+  let estimatedSize = pdf.size;
+  const targetSize = Math.floor(maxBytes * .998);
+  async function reduce(sources, [edge, quality]) {
+    for (const source of sources) {
+      if (estimatedSize <= targetSize) break;
+      const current = replacements.get(source) ?? source;
+      if (current.blob.size < 8192) continue;
+      // Always re-encode the original so later passes do not accumulate JPEG artifacts.
+      const smaller = await shrinkImage(source, canvas, edge, quality);
+      if (smaller && smaller.blob.size < current.blob.size) {
+        replacements.set(source, smaller);
+        estimatedSize -= current.blob.size - smaller.blob.size;
+      }
+    }
+  }
+  try {
+    for (const level of levels) {
+      if (level.pages) await reduce(backgrounds, level.pages);
+      await reduce(photos, level.photos);
+      if (estimatedSize > maxBytes) continue;
+      const result = imagePdf(pages, replacements);
+      if (result.size <= maxBytes) return result;
+      estimatedSize = result.size;
+    }
+    throw new Error('写真やページ数が多く、添付用PDFを4MB以下に収められませんでした。');
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+export async function createPdf({ title, description, metadata, groups, remarks }, files, onProgress, { maxBytes, onCompress } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH * RENDER_SCALE;
   canvas.height = HEIGHT * RENDER_SCALE;
@@ -182,9 +252,8 @@ export async function createPdf({ title, description, metadata, groups, remarks 
     ctx.fillStyle = '#5e5e5e';
     ctx.textAlign = 'right';
     ctx.fillText(String(pages.length + 1), WIDTH - MARGIN, HEIGHT - 62);
-    const image = await new Promise((resolve, reject) => {
-      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PDFを作成できませんでした。')), 'image/jpeg', .92);
-    });
+    const blob = await canvasJpeg(canvas, .92);
+    const image = { blob, width: canvas.width, height: canvas.height };
     pages.push({ image, links: pageLinks, photos: pagePhotos });
   }
   function textBlock(text, { size = 30, bold = false, indent = 0, gap = 10, checked, color = '#222', linkify = false } = {}) {
@@ -349,9 +418,12 @@ export async function createPdf({ title, description, metadata, groups, remarks 
     }
     if (hasRemarks) await drawRemarks(remarks);
     await finishPage();
-    return imagePdf(pages);
   } finally {
     canvas.width = 0;
     canvas.height = 0;
   }
+  const pdf = imagePdf(pages);
+  if (!maxBytes || pdf.size <= maxBytes) return pdf;
+  onCompress?.();
+  return compactPdf(pages, pdf, maxBytes);
 }

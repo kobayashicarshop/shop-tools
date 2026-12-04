@@ -71,6 +71,7 @@ async function checkLayout(page) {
   const entry = page.locator('.editor-item');
   const editorGroup = page.locator('.editor-group');
   const pdfButton = button('報告書PDFを作成');
+  const attachmentButton = button('添付用PDF（4MB以下）');
   const reportHint = page.locator('#report-requirement');
   const group = name => page.getByRole('region', { name, exact: true });
   try {
@@ -85,6 +86,7 @@ async function checkLayout(page) {
     await page.getByLabel('実施日').fill('2026-11-30');
     await button('実施記録を開く').click();
     assert(await pdfButton.isDisabled(), 'An empty record cannot produce a PDF');
+    assert(await attachmentButton.isDisabled(), 'Attachment export requires completed checks too');
     assert((await reportHint.textContent()).includes('チェック項目を追加'));
     await button('編集').click();
     await button('＋ 区分を追加').click();
@@ -149,6 +151,7 @@ async function checkLayout(page) {
     await check('配線の固定').check();
     assert.equal(await progressColor(), 'rgb(34, 115, 70)', 'All checked is green');
     assert(await pdfButton.isEnabled());
+    assert(await attachmentButton.isEnabled());
     await check('配線の固定').uncheck();
     assert(await pdfButton.isDisabled());
     await check('写真を撮影').uncheck();

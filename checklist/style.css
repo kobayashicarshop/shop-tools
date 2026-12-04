@@ -408,7 +408,7 @@ html:has(.record-progress) { scroll-padding-top: calc(4.75rem + env(safe-area-in
 .remarks-heading { justify-content: space-between; }
 .remarks-heading h3, .remarks-body > .hint { margin: 0; }
 .remarks-body > .note-links { margin: 0; }
-.report-actions .primary { width: 100%; }
+.report-buttons { display: grid; gap: 8px; }
 .report-actions .primary[data-task-blocked] {
   border-color: var(--line);
   background: var(--soft);

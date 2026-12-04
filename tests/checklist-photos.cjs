@@ -252,6 +252,51 @@ async function verifyCompatiblePhotos(page) {
     'EXIF metadata survives the JPEG conversion path and unusable JPEG encoders fall back to drawing the photo');
 }
 
+async function verifyAttachmentLimit(page) {
+  const sizes = await page.evaluate(async () => {
+    const { ATTACHMENT_LIMIT, createPdf } = await import('./pdf.js');
+    const canvas = document.createElement('canvas');
+    canvas.width = 840;
+    canvas.height = 1120;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const pixels = ctx.createImageData(canvas.width, canvas.height);
+    let seed = 7;
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      for (let c = 0; c < 3; c++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        pixels.data[i + c] = seed >>> 24;
+      }
+      pixels.data[i + 3] = 255;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    const photo = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .92));
+    canvas.width = 0;
+    canvas.height = 0;
+    const count = Math.ceil(4_250_000 / photo.size);
+    const ids = Array.from({ length: count }, (_, index) => 'photo-' + index);
+    const files = new Map(ids.map(id => [id, photo]));
+    const url = 'https://example.test/attachment?model=sample#instructions';
+    const data = { title: '添付用の画質確認', description: '', metadata: [], groups: [], remarks: { text: url, photos: ids } };
+    const original = await createPdf(data, files);
+    let optimized = false;
+    const attachment = await createPdf(data, files, undefined, {
+      maxBytes: ATTACHMENT_LIMIT, onCompress() { optimized = true; }
+    });
+    const contents = new TextDecoder().decode(await attachment.arrayBuffer());
+    return {
+      original: original.size, attachment: attachment.size, optimized,
+      photos: [...contents.matchAll(/\/Photo\d+ Do Q/g)].length, expectedPhotos: count,
+      link: contents.includes('/URI (' + url + ')'),
+      preservedDimensions: [...contents.matchAll(/\/Width 840 \/Height 1120\b/g)].length
+    };
+  });
+  assert(sizes.original > 4_000_000 && sizes.optimized);
+  assert(sizes.attachment <= 4_000_000, 'The actual downloaded size must fit the four-million-byte cap');
+  assert.equal(sizes.photos, sizes.expectedPhotos, 'Compression retains all photos');
+  assert(sizes.link);
+  assert.equal(sizes.preservedDimensions, sizes.expectedPhotos, 'A small reduction uses JPEG quality without resizing photos');
+}
+
 (async () => {
   const browser = await (safari ? webkit : chromium).launch({ headless: true });
   const device = safari ? devices['iPhone 13'] : devices['Pixel 7'];
@@ -433,8 +478,14 @@ async function verifyCompatiblePhotos(page) {
     assert.equal(drawn[remarksHeading].color, '#285f9e');
     assert.equal(drawn.slice(remarksText + 1).filter(entry => entry.photo).length, 2, 'Both remarks photos appear under the note in the PDF');
     if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'photo-report.pdf'));
+    const attachment = await download(page, btn(page, '添付用PDF（4MB以下）'));
+    assert.equal(attachment.suggestedFilename(), title + '_報告書_添付用.pdf');
+    const attachmentBytes = fs.readFileSync(await attachment.path());
+    assert(attachmentBytes.length <= 4_000_000);
+    assert(attachmentBytes.includes(Buffer.from(remarksUrl)));
     await verifyPdfLayout(page);
     await verifyCompatiblePhotos(page);
+    await verifyAttachmentLimit(page);
     await btn(page, '‹ 一覧へ').click();
     const search = page.getByRole('searchbox');
     await search.fill(reportNote);
