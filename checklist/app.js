@@ -2,7 +2,7 @@ import {
   CHECKLIST_KEY, exportChecklists, photoIdsForList, readAttachedPhotos, readLists, releasePhotos,
   replaceChecklists, tidyPhotos, validateChecklistBackup, writeLists
 } from './store.js?v=27';
-import { createPdf } from './pdf.js?v=30';
+import { createPdf } from './pdf.js?v=31';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 import { webLinks } from './links.js?v=29';
 

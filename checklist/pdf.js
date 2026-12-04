@@ -1,4 +1,4 @@
-import { encodePhoto } from './photos.js';
+import { encodePhoto, withPhotoImage } from './photos.js';
 import { webLinks } from './links.js?v=29';
 
 const WIDTH = 1240;
@@ -41,7 +41,7 @@ function* wrapText(ctx, text, width) {
   }
 }
 
-async function jpegImage(blob) {
+async function jpegImage(blob, fromCanvas = false) {
   const header = new DataView(await blob.slice(0, 65536).arrayBuffer());
   if (header.byteLength < 4 || header.getUint16(0) !== 0xffd8) return;
   for (let offset = 2; offset + 3 < header.byteLength;) {
@@ -51,8 +51,9 @@ async function jpegImage(blob) {
     const marker = header.getUint8(offset++);
     const length = header.getUint16(offset);
     if (length < 2 || offset + length > header.byteLength) return;
-    // Normalize imported EXIF/Adobe JPEGs so orientation and color match the photo preview.
-    if ([0xe1, 0xee, 0xda, 0xd9].includes(marker)) return;
+    if (marker === 0xda || marker === 0xd9) return;
+    // A canvas export already has the correct orientation and color, even if the encoder adds metadata.
+    if (!fromCanvas && (marker === 0xe1 || marker === 0xee)) return;
     if (marker === 0xc0 || marker === 0xc2) {
       if (length < 8 || header.getUint8(offset + 2) !== 8) return;
       const height = header.getUint16(offset + 3);
@@ -67,10 +68,20 @@ async function jpegImage(blob) {
   }
 }
 
-async function photoImage(blob) {
-  const image = await jpegImage(blob) ?? await jpegImage(await encodePhoto(blob));
-  if (!image) throw new Error('写真を読み込めませんでした。');
-  return image;
+async function embeddedPhoto(blob) {
+  try {
+    return await jpegImage(blob) ?? await jpegImage(await encodePhoto(blob), true);
+  } catch {
+    // Use the browser's photo renderer if JPEG embedding is unavailable.
+    return undefined;
+  }
+}
+
+function fitPhoto(x, y, pixelWidth, pixelHeight) {
+  const scale = Math.min(PHOTO_WIDTH / pixelWidth, PHOTO_HEIGHT / pixelHeight);
+  const width = pixelWidth * scale;
+  const height = pixelHeight * scale;
+  return { x: x + (PHOTO_WIDTH - width) / 2, y: y + (PHOTO_HEIGHT - height) / 2, width, height };
 }
 
 // Use the device's own Japanese fonts, as in the photo report PDF.
@@ -250,6 +261,21 @@ export async function createPdf({ title, description, metadata, groups, remarks 
     startPage();
     return true;
   }
+  async function drawPhoto(id, x) {
+    const blob = files.get(id);
+    if (!sources.has(id)) sources.set(id, await embeddedPhoto(blob));
+    const source = sources.get(id);
+    ctx.fillStyle = '#f5f5f5';
+    ctx.fillRect(x, y, PHOTO_WIDTH, PHOTO_HEIGHT);
+    if (source) {
+      pagePhotos.push({ source, ...fitPhoto(x, y, source.width, source.height) });
+      return;
+    }
+    await withPhotoImage(blob, image => {
+      const photo = fitPhoto(x, y, image.naturalWidth, image.naturalHeight);
+      ctx.drawImage(image, photo.x, photo.y, photo.width, photo.height);
+    });
+  }
   async function drawPhotos(text, photos) {
     const letters = Array.from(text.replace(/\s+/g, ' '));
     const itemName = letters.length > 30 ? letters.slice(0, 30).join('') + '…' : letters.join('');
@@ -259,18 +285,14 @@ export async function createPdf({ title, description, metadata, groups, remarks 
         await drawText(textBlock(caption, { size: 25, bold: true, indent: ITEM_INDENT, gap: 8 }));
       }
       const row = photos.slice(index, index + PHOTO_COLUMNS);
-      const placements = await Promise.all(row.map(async (id, column) => {
-        if (!sources.has(id)) sources.set(id, photoImage(files.get(id)));
-        const source = await sources.get(id);
+      for (const [column, id] of row.entries()) {
         const x = MARGIN + ITEM_INDENT + column * (PHOTO_WIDTH + PHOTO_GAP);
-        const scale = Math.min(PHOTO_WIDTH / source.width, PHOTO_HEIGHT / source.height);
-        const width = source.width * scale;
-        const height = source.height * scale;
-        ctx.fillStyle = '#f5f5f5';
-        ctx.fillRect(x, y, PHOTO_WIDTH, PHOTO_HEIGHT);
-        return { source, x: x + (PHOTO_WIDTH - width) / 2, y: y + (PHOTO_HEIGHT - height) / 2, width, height };
-      }));
-      pagePhotos.push(...placements);
+        try {
+          await drawPhoto(id, x);
+        } catch (error) {
+          throw new Error(itemName + 'の写真' + (index + column + 1) + '枚目を読み込めませんでした。', { cause: error });
+        }
+      }
       advance(row.length);
       y += PHOTO_HEIGHT + (index + PHOTO_COLUMNS < photos.length ? PHOTO_GAP : 12);
     }

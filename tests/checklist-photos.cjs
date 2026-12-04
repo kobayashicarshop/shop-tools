@@ -193,6 +193,65 @@ async function verifyPdfLayout(page) {
   if (preview) fs.writeFileSync(path.join(outputDir, 'photo-pagination.pdf'), Buffer.from(preview, 'base64'));
 }
 
+async function verifyCompatiblePhotos(page) {
+  const result = await page.evaluate(async () => {
+    const { createPdf } = await import('./pdf.js');
+    const { encodePhoto } = await import('./photos.js');
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 1200;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#e0c657';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    // Simulate an encoder that adds an EXIF orientation tag to every JPEG it produces.
+    const exif = new Uint8Array([
+      255, 225, 0, 34, 69, 120, 105, 102, 0, 0, 73, 73, 42, 0, 8, 0, 0, 0, 1, 0,
+      18, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0
+    ]);
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+    let forceFallback = false;
+    let pageDraws = 0;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      if (type !== 'image/jpeg' || this.width === 2480) return toBlob.call(this, callback, type, quality);
+      if (forceFallback) return callback(null);
+      return toBlob.call(this, blob => {
+        callback(new Blob([blob.slice(0, 2), exif, blob.slice(2)], { type }));
+      }, type, quality);
+    };
+    CanvasRenderingContext2D.prototype.drawImage = function (...args) {
+      if (this.canvas.width === 2480) pageDraws++;
+      return drawImage.apply(this, args);
+    };
+    try {
+      const saved = await encodePhoto(png);
+      const files = new Map([['fixture', saved]]);
+      const url = 'https://example.test/photo';
+      const data = { title: '写真確認', description: '', metadata: [], groups: [], remarks: { text: url, photos: ['fixture'] } };
+      const normalized = await createPdf(data, files);
+      forceFallback = true;
+      const fallback = await createPdf(data, files);
+      const decode = async blob => new TextDecoder().decode(await blob.arrayBuffer());
+      const directPdf = await decode(normalized);
+      const fallbackPdf = await decode(fallback);
+      return {
+        embedded: directPdf.includes('/Width 900 /Height 1200'),
+        pageDraws,
+        fallbackPage: fallbackPdf.startsWith('%PDF-1.4') && fallbackPdf.includes('/Width 2480 /Height 3508'),
+        links: directPdf.includes('/URI (' + url + ')') && fallbackPdf.includes('/URI (' + url + ')')
+      };
+    } finally {
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+      CanvasRenderingContext2D.prototype.drawImage = drawImage;
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  });
+  assert.deepEqual(result, { embedded: true, pageDraws: 1, fallbackPage: true, links: true },
+    'EXIF metadata survives the JPEG conversion path and unusable JPEG encoders fall back to drawing the photo');
+}
+
 (async () => {
   const browser = await (safari ? webkit : chromium).launch({ headless: true });
   const device = safari ? devices['iPhone 13'] : devices['Pixel 7'];
@@ -375,6 +434,7 @@ async function verifyPdfLayout(page) {
     assert.equal(drawn.slice(remarksText + 1).filter(entry => entry.photo).length, 2, 'Both remarks photos appear under the note in the PDF');
     if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'photo-report.pdf'));
     await verifyPdfLayout(page);
+    await verifyCompatiblePhotos(page);
     await btn(page, '‹ 一覧へ').click();
     const search = page.getByRole('searchbox');
     await search.fill(reportNote);
