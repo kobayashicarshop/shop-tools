@@ -50,7 +50,7 @@ async function checkLayout(page) {
 
 (async () => {
   const browser = await (safari ? webkit : chromium).launch({ headless: true });
-  const context = await browser.newContext({ ...device, acceptDownloads: true, locale: 'ja-JP' });
+  const context = await browser.newContext({ ...device, acceptDownloads: true, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
   const page = await context.newPage();
   const errors = [];
   const requests = [];
@@ -67,7 +67,8 @@ async function checkLayout(page) {
   const undo = button('元に戻す');
   const toast = page.locator('#toast');
   const label = '取付後の確認';
-  const cfg = 'ドラレコ（架空車両）';
+  const targetLines = ['ドラレコ（架空車両）', '作業場所：神戸市'];
+  const target = targetLines.join('\n');
   const entry = page.locator('.editor-item');
   const editorGroup = page.locator('.editor-group');
   const pdfButton = button('報告書PDFを作成');
@@ -82,7 +83,10 @@ async function checkLayout(page) {
     await button('＋ 新規作成').click();
     await text('タイトル').fill(label);
     await text('説明').fill('作業後に動作を確認\n記録用の説明');
-    await text('対象名').fill(cfg);
+    await text('対象名').fill(targetLines[0]);
+    await text('対象名').press('End');
+    await text('対象名').press('Enter');
+    await page.keyboard.insertText(targetLines[1]);
     await page.getByLabel('実施日').fill('2026-11-30');
     await button('実施記録を開く').click();
     assert(await pdfButton.isDisabled(), 'An empty record cannot produce a PDF');
@@ -124,12 +128,14 @@ async function checkLayout(page) {
     await firstEditorGroup.getByRole('button', { name: '削除', exact: true }).last().click();
     await page.reload();
     assert.equal(await text('タイトル').inputValue(), label, 'Draft autosaves before closing the editor');
+    assert.equal(await text('対象名').inputValue(), target, 'Target name line breaks are saved');
     assert.equal(await page.getByLabel('実施日').inputValue(), '2026-11-30');
     assert.deepEqual(await text('項目名').evaluateAll(inputs => inputs.map(input => input.value)),
       ['写真を撮影', 'ＧＰＳの動作', '配線の固定']);
     await checkLayout(page);
 
     await button('実施記録を開く').click();
+    assert.equal(await text('対象名').inputValue(), target);
     assert(await group('動作の確認').getByRole('checkbox', { name: 'ＧＰＳの動作' }).isVisible());
     assert(await group('最終確認').getByRole('checkbox', { name: '配線の固定' }).isVisible());
     assert.equal(await page.locator('.report-actions button.primary').count(), 1);
@@ -184,8 +190,9 @@ async function checkLayout(page) {
         fillText.call(this, value, ...args);
       };
     });
+    await page.clock.setFixedTime(new Date('2026-12-05T10:20:00Z'));
     const pdf = await download(page, pdfButton);
-    assert.equal(pdf.suggestedFilename(), label + '作業報告書.pdf');
+    assert.equal(pdf.suggestedFilename(), label + '作業報告書_20261205_1920.pdf');
     const pdfBytes = fs.readFileSync(await pdf.path());
     const pdfStructure = pdfBytes.toString('latin1');
     assert(pdfStructure.startsWith('%PDF-'), 'PDF download is an actual document');
@@ -197,7 +204,7 @@ async function checkLayout(page) {
     const reportLines = reportText.map(line => line.value);
     assert(!reportLines.some(line => /項目完了|\d+%/.test(line)), 'Reports omit the completion count and percentage');
     let previous = -1;
-    for (const line of ['対象名：' + cfg, '実施日：2026-11-30', '動作の確認', '写真を撮影', 'ＧＰＳの動作', '動作確認 75', '最終確認', '配線の固定']) {
+    for (const line of ['対象名：' + targetLines[0], targetLines[1], '実施日：2026-11-30', '動作の確認', '写真を撮影', 'ＧＰＳの動作', '動作確認 75', '最終確認', '配線の固定']) {
       const index = reportLines.indexOf(line);
       assert(index > previous, 'The grouped PDF includes ' + line + ' in order while the filter is on');
       previous = index;
@@ -266,8 +273,9 @@ async function checkLayout(page) {
     const search = page.getByRole('searchbox', { name: 'チェックリストを検索' });
     await search.fill('gps');
     assert.equal(await card(label).count(), 2, 'Search matches full-width item text');
-    await search.fill(cfg);
+    await search.fill(targetLines[1]);
     assert.equal(await card(label).count(), 1);
+    assert((await card(label).innerText()).includes(target), 'The list displays the target name on separate lines');
     await card(label).getByRole('button', { name: '複製' }).click();
     assert.equal(await text('タイトル').inputValue(), label + '（コピー）');
     await button('‹ 一覧へ').click();

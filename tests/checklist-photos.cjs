@@ -300,7 +300,7 @@ async function verifyAttachmentLimit(page) {
 (async () => {
   const browser = await (safari ? webkit : chromium).launch({ headless: true });
   const device = safari ? devices['iPhone 13'] : devices['Pixel 7'];
-  const openContext = () => browser.newContext({ ...device, locale: 'ja-JP', acceptDownloads: true });
+  const openContext = () => browser.newContext({ ...device, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', acceptDownloads: true });
   const errors = [];
   const requests = [];
   async function openPage(context) {
@@ -451,12 +451,13 @@ async function verifyAttachmentLimit(page) {
       await page.evaluate(() => window.resumeReport());
     };
     const completePdf = btn(page, 'PDFを作成しました');
+    await page.clock.setFixedTime(new Date('2026-12-05T10:20:00Z'));
     const [pdf] = await Promise.all([
       download(page, btn(page, '報告書PDFを作成')),
       completePdf.waitFor().then(async () => assert(await completePdf.isDisabled())),
       verifyProgress()
     ]);
-    assert.equal(pdf.suggestedFilename(), title + '作業報告書.pdf');
+    assert.equal(pdf.suggestedFilename(), title + '作業報告書_20261205_1920.pdf');
     const file = fs.readFileSync(await pdf.path());
     const bytes = file.toString('latin1');
     assert(bytes.startsWith('%PDF-1.4'));
@@ -478,8 +479,9 @@ async function verifyAttachmentLimit(page) {
     assert.equal(drawn[remarksHeading].color, '#285f9e');
     assert.equal(drawn.slice(remarksText + 1).filter(entry => entry.photo).length, 2, 'Both remarks photos appear under the note in the PDF');
     if (outputDir && !safari) await pdf.saveAs(path.join(outputDir, 'photo-report.pdf'));
+    await page.clock.setFixedTime(new Date('2026-12-05T10:21:00Z'));
     const attachment = await download(page, btn(page, '添付用PDF（4MB以下）'));
-    assert.equal(attachment.suggestedFilename(), title + '作業報告書.pdf');
+    assert.equal(attachment.suggestedFilename(), title + '作業報告書_20261205_1921.pdf');
     const attachmentBytes = fs.readFileSync(await attachment.path());
     assert(attachmentBytes.length <= 4_000_000);
     assert(attachmentBytes.includes(Buffer.from(remarksUrl)));

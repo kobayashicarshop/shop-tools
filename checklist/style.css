@@ -111,6 +111,7 @@ h2:focus { outline: none; }
 .list-card[data-stage="complete"] { border-inline-start-color: var(--green); }
 .template-card { border-inline-start-color: #aaa; }
 .list-card h3 { font-size: 19px; }
+.list-card > .hint { white-space: pre-line; }
 .list-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -155,7 +156,7 @@ input[type="date"] {
   font-size: 13px;
   font-weight: 700;
 }
-.metadata { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(134px, 1fr); gap: 12px; }
+.metadata { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(134px, 1fr); align-items: start; gap: 12px; }
 .metadata > .field { margin: 0; }
 .editor-heading { justify-content: space-between; margin-bottom: 12px; }
 .editor-heading h2 { margin: 0; }

@@ -24,8 +24,7 @@ let toastTimer;
 let saveTimer;
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
-function today() {
-  const date = new Date();
+function today(date = new Date()) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-');
 }
 
@@ -515,7 +514,7 @@ function renderList() {
 }
 
 function recordFields(list) {
-  const target = input(list.target, 'text', '案件名・場所など');
+  const target = area(list.target, 2, '案件名・場所など');
   const date = input(list.date, 'date');
   bindField(target, list.id, 'target');
   bindField(date, list.id, 'date');
@@ -1105,6 +1104,22 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+function reportFilename(title, createdAt) {
+  const date = today(createdAt).replaceAll('-', '');
+  const time = [createdAt.getHours(), createdAt.getMinutes()].map(value => String(value).padStart(2, '0')).join('');
+  const suffix = `作業報告書_${date}_${time}.pdf`;
+  const safeTitle = title.replace(/[\x00-\x1f\\/:*?"<>|]+/g, '_');
+  const encoder = new TextEncoder();
+  let remainingBytes = 255 - encoder.encode(suffix).length;
+  let filename = '';
+  for (const character of safeTitle) {
+    remainingBytes -= encoder.encode(character).length;
+    if (remainingBytes < 0 || filename.length + character.length > 80) break;
+    filename += character;
+  }
+  return filename + suffix;
+}
+
 function completedRecord(id) {
   const list = getById(readLists(), id);
   const reason = reportBlockReason(measure(list));
@@ -1143,8 +1158,7 @@ async function exportPdf(id, control, attachment = false) {
       }
     });
     completedRecord(id);
-    const filename = title.replace(/[\x00-\x1f\\/:*?"<>|]+/g, '_').slice(0, 80);
-    download(pdf, filename + '作業報告書.pdf');
+    download(pdf, reportFilename(title, new Date()));
     notify(attachment ? '添付用PDFを作成しました（' + (pdf.size / 1_000_000).toFixed(2) + ' MB）' : '報告書PDFを作成しました');
   } finally {
     delete control.dataset.taskProgress;
