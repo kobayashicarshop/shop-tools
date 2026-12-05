@@ -3,20 +3,43 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:8765';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9kEQ+5gAAAABJRU5ErkJggg==','base64');
+const viewport = { width: Number(process.env.TEST_VIEWPORT_WIDTH || 390), height: 844 };
+
+async function assertLayout(page) {
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Content fits the viewport');
+  const activeNav = page.locator('.tool-nav a[aria-current="page"]');
+  assert.equal(await activeNav.evaluate(link => getComputedStyle(link).backgroundColor), 'rgb(240, 240, 240)');
+}
+
+async function assertDocumentLayout(page) {
+  assert.equal(await page.locator('.top').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(245, 245, 245)');
+  assert.equal(await page.locator('#s-home .primary').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(48, 48, 48)');
+  await assertLayout(page);
+}
+
+async function assertPreviewActions(page) {
+  assert(await page.locator('#s-preview').evaluate(preview =>
+    preview.querySelector('#downloadPdf').getBoundingClientRect().bottom < preview.querySelector('canvas').getBoundingClientRect().top
+  ), 'PDF controls are above the preview');
+  await assertLayout(page);
+}
+
 (async()=>{
  const browser=await chromium.launch({headless:true});
- const context=await browser.newContext({acceptDownloads:true,viewport:{width:390,height:844}});
+ const context=await browser.newContext({acceptDownloads:true,viewport,reducedMotion:'reduce'});
  const page=await context.newPage(), errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  try{
   await page.goto(base+'/',{waitUntil:'load'});
-  assert.equal(await page.locator('nav.tool-nav a').count(),5);
+  assert.deepEqual(await page.locator('nav.tool-nav a').evaluateAll(links=>links.map(link=>link.dataset.toolLink)),
+   ['home','receipt','estimate','calc','photo','checklist']);
+  await assertLayout(page);
   assert.equal(await page.locator('a.tool[href="./estimate/"]').count(),1);
   await page.locator('a.tool[href="./receipt/"]').click();
   await page.waitForURL('**/receipt/');
 
   assert.equal(await page.locator('#s-home .big-btn').count(),3,'Exact three-way receipt home');
-  assert.equal(await page.locator('.top').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(7, 135, 248)');
+  await assertDocumentLayout(page);
   await page.locator('button[data-go="edit"]').first().click();
   assert.equal(await page.locator('#screenTitle').innerText(),'領収書を入力');
   await page.fill('#recipient','確認用テスト');
@@ -31,6 +54,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQ
   await page.locator('#saveTemplate').click();
   await page.locator('#create').click();
   await page.locator('#s-preview.active').waitFor();
+  await assertPreviewActions(page);
   assert.equal(await page.locator('#sharePdf').count(),0,'PDF share button must be absent');
   assert.equal(await page.locator('#s-preview.active #downloadPdf').count(),1,'Keep the save button');
   assert((await page.locator('#pdfCanvas').evaluate(c=>c.width))>1500);
@@ -64,6 +88,12 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQ
   await page.locator('nav.tool-nav a[data-tool-link="calc"]').click();
   await page.waitForURL('**/merchant-calculator/');
   assert.equal(await page.locator('#heading').count(),1);
+  await assertLayout(page);
+  await page.locator('[data-page="fee"]').click();
+  assert.equal(await page.locator('[data-mode="deduct"]').getAttribute('aria-pressed'), 'true');
+  await page.fill('#amount','30000');
+  assert.equal(await page.locator('#feeResults .result strong').innerText(),'23,400円');
+  await assertLayout(page);
   await page.locator('nav.tool-nav a[data-tool-link="receipt"]').click();
   await page.waitForURL('**/receipt/');
   await page.locator('#s-home button[data-go="edit"]').click();
@@ -71,6 +101,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQ
 
   await page.locator('nav.tool-nav a[data-tool-link="photo"]').click();
   await page.waitForURL('**/before-after-tsukurukun/');
+  await assertLayout(page);
   await page.locator('#customerName').fill('写真保存テスト');
   const before=page.locator('input[data-file="before"]').first();
   const after=page.locator('input[data-file="after"]').first();
@@ -78,7 +109,38 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQ
   await page.waitForFunction(()=>document.querySelectorAll('img.photo').length>=1);
   await after.setInputFiles({name:'after.png',mimeType:'image/png',buffer:png});
   await page.waitForFunction(()=>document.querySelectorAll('img.photo').length>=2);
+  await page.locator('[data-mode="slider"]').click();
+  assert.equal(await page.locator('[data-mode="slider"]').getAttribute('aria-pressed'),'true');
+  await page.locator('label.tool-toggle').click();
+  assert.equal(await page.locator('[data-labels]').isChecked(),false);
   await page.waitForFunction(()=>document.querySelector('#saveStatus')?.textContent.includes('保存済み'));
+
+  // Hold the final PDF assembly long enough to check the real progress state.
+  await page.evaluate(()=>{
+   const arrayBuffer=Blob.prototype.arrayBuffer;
+   Blob.prototype.arrayBuffer=function(){
+    if(this.type!=='image/jpeg')return arrayBuffer.call(this);
+    return new Promise(resolve=>{
+     window.finishPhotoPdf=()=>{Blob.prototype.arrayBuffer=arrayBuffer;resolve(arrayBuffer.call(this))};
+    });
+   };
+  });
+  const photoDownload=page.waitForEvent('download');
+  await page.locator('#createPdf').click();
+  await page.waitForFunction(()=>typeof window.finishPhotoPdf==='function');
+  const pdfControl=page.locator('#createPdf');
+  assert.equal(await pdfControl.getAttribute('aria-busy'),'true');
+  assert.equal(await pdfControl.isDisabled(),true);
+  assert.equal(await page.locator('#sharePdf').isDisabled(),true);
+  assert.equal(await page.locator('#photoEditor').evaluate(el=>el.inert),true);
+  assert.match(await pdfControl.evaluate(el=>getComputedStyle(el,'::before').backgroundImage),/conic-gradient/);
+  assert.equal(await pdfControl.evaluate(el=>getComputedStyle(el,'::before').animationName),'none');
+  await page.evaluate(()=>window.finishPhotoPdf());
+  const photoFile=await photoDownload;
+  const photoPdf=fs.readFileSync(await photoFile.path());
+  assert.equal(photoPdf.subarray(0,8).toString(),'%PDF-1.4');
+  assert(photoPdf.includes(Buffer.from('/Count 1')));
+  await page.locator('#toast.show[data-tone="success"]').waitFor();
 
   await page.locator('nav.tool-nav a[data-tool-link="home"]').click();
   await page.waitForURL(base+'/');
@@ -87,10 +149,12 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQ
   await page.locator('#customerName').waitFor();
   assert.equal(await page.inputValue('#customerName'),'写真保存テスト','Photo draft should survive navigation');
   assert((await page.locator('img.photo').count())>=2,'Restored comparison images should remain visible');
+  assert.equal(await page.locator('[data-mode="slider"]').getAttribute('aria-pressed'),'true');
 
   // Quotation: inclusive input is the default; unit fields are completely removed.
   await page.goto(base+'/estimate/');
   assert.equal(await page.locator('#s-home .big-btn').count(),3);
+  await assertDocumentLayout(page);
   await page.locator('#s-home button[data-go="edit"]').click();
   assert.equal(await page.locator('input[name="priceMode"]:checked').inputValue(),'incl','Default mode is tax-inclusive');
   assert.equal(await page.locator('[data-field="unit"]').count(),0,'There must be no unit input field');
@@ -122,6 +186,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQ
 
   await page.locator('#create').click();
   await page.locator('#s-preview.active').waitFor();
+  await assertPreviewActions(page);
   assert.equal(await page.locator('#previewPages canvas').count(),1);
   const noUnitInk=await page.locator('#previewPages canvas').evaluate(canvas=>{
    const data=canvas.getContext('2d').getImageData(1060,765,110,65).data;
@@ -200,14 +265,17 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQ
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('estimate_worktools_history_v1')||'[]').length>=2);
 
   await page.goto(base+'/settings/');
+  await assertLayout(page);
   await page.fill('#business','テスト事業者');
   await page.locator('#saveProfile').click();
   assert((await page.locator('#status').innerText()).includes('保存しました'));
+  assert.equal(await page.locator('#status').getAttribute('data-tone'),'success');
   const backupDownload=page.waitForEvent('download');
   await page.locator('#export').click();
   const backupFile=await backupDownload;
   const backup=JSON.parse(fs.readFileSync(await backupFile.path(),'utf8'));
-  assert.equal(backup.version,3,'Unified backup version 3');
+  assert.equal(backup.version,4,'Unified backup version 4');
+  assert.deepEqual(backup.inventory,{version:1,products:[],movements:[]},'Inventory is included even when empty');
   assert(backup.receipt.history.length>=1,'Receipt history must be included in unified backup');
   assert(Object.keys(backup.receiptPdfs).length>=1,'Actual receipt PDF blobs must be backed up');
   assert(backup.estimate.history.length>=1,'Quotation history in unified backup');

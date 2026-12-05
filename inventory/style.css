@@ -1,0 +1,104 @@
+.top h1 { flex: 1; }
+.home-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--tool-muted);
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform var(--tool-press);
+}
+h2 { margin: 16px 0 10px; font-size: 19px; line-height: 1.4; overflow-wrap: anywhere; }
+p { line-height: 1.65; }
+.privacy, .hint { margin: 8px 0 12px; color: var(--tool-muted); font-size: 13px; line-height: 1.65; }
+.privacy { margin-top: 0; }
+.privacy a { margin-inline-start: .5em; color: var(--tool-ink); white-space: nowrap; }
+
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.stats span { display: block; color: var(--tool-muted); font-size: 13px; }
+.stats strong {
+  display: block;
+  margin-top: 5px;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.stats .needs-stock:not([data-low="0"]) strong { color: var(--tool-warning); }
+.card, .product, .history { margin: 12px 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.actions > * { flex: 1 1 auto; }
+.actions button { max-width: 100%; }
+#scanBarcode { background: var(--tool-soft); border-color: var(--tool-line); }
+button.in { color: var(--tool-success); border-color: #a4c5ae; background: var(--tool-success-bg); }
+button.out { color: var(--tool-warning); border-color: #d8baa4; background: var(--tool-warning-bg); }
+
+.card label:not(.tool-toggle, .file-label) {
+  display: block;
+  min-width: 0;
+  margin: 0 0 12px;
+  color: var(--tool-muted);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.card :is(input:not([type="checkbox"], [type="file"]), select, textarea) { margin-top: 6px; }
+input[readonly], select:disabled { background: var(--tool-soft); color: var(--tool-muted); }
+small, .required { color: var(--tool-muted); font-size: 12px; font-weight: 400; }
+.required { color: var(--tool-danger); font-weight: 700; }
+.two, .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.filter-row { align-items: center; }
+.filters .tool-toggle { font-size: 13px; font-weight: 700; }
+.list-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.list-heading h2 { margin-block: 8px; }
+.product h3 { margin: 0 0 5px; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
+.product p, .history p { margin: 4px 0; font-size: 13px; overflow-wrap: anywhere; }
+.product .stock, .stock { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.badge {
+  display: inline-block;
+  margin: 0 5px 4px 0;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--tool-soft);
+  color: var(--tool-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.badge.low { background: var(--tool-warning-bg); color: var(--tool-warning); }
+.badge.empty { background: var(--tool-danger-bg); color: var(--tool-danger); }
+.archived { border-style: dashed; }
+.details-grid { display: grid; grid-template-columns: minmax(84px, auto) minmax(0, 1fr); gap: 8px 14px; font-size: 14px; }
+.details-grid dt { color: var(--tool-muted); }
+.details-grid dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+details { border-top: 1px solid var(--tool-line); margin: 8px 0 12px; }
+summary { min-height: 44px; padding-block: 11px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.warning {
+  padding: 10px 12px;
+  border: 1px solid #e7c7a6;
+  border-radius: 12px;
+  background: var(--tool-warning-bg);
+  color: var(--tool-warning);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.warning p { margin: 0 0 8px; }
+#status { margin-bottom: 12px; }
+.stock-preview {
+  padding: 10px 12px;
+  border: 1px solid var(--tool-line);
+  border-radius: 12px;
+  background: var(--tool-soft);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.history h3 { margin: 0 0 6px; font-size: 15px; overflow-wrap: anywhere; }
+.history small { display: block; overflow-wrap: anywhere; }
+.history button { margin-top: 10px; }
+.image-label { width: 100%; }
+#manualBarcodeForm { margin-bottom: 12px; }
+#photoStatus { font-size: 14px; overflow-wrap: anywhere; }
+#moreProducts, #moreHistory { width: 100%; margin: 10px 0 22px; }
+.empty-list { padding: 18px 12px; border: 1px dashed var(--tool-line); border-radius: 12px; color: var(--tool-muted); font-size: 14px; }
+@media print {
+  button, .privacy, .filters, .image-label { display: none !important; }
+  .card, .product, .history { break-inside: avoid; }
+}
