@@ -59,8 +59,15 @@ export function bindEditorDrag(entries, findDrop, move) {
     const section = source.classList.contains('editor-section');
     const placeholder = section ? source.parentElement : source;
     drag = { source, placeholder, pointerId: event.pointerId, x: event.clientX, y: event.clientY, started: false };
+    entries.classList.add('is-reordering');
+    window.addEventListener('keydown', escape);
+    window.addEventListener('blur', cancel);
     entries.setPointerCapture(event.pointerId);
     event.preventDefault();
+  });
+
+  entries.addEventListener('selectstart', event => {
+    if (drag) event.preventDefault();
   });
 
   entries.addEventListener('pointermove', event => {
@@ -70,14 +77,11 @@ export function bindEditorDrag(entries, findDrop, move) {
       if (Math.hypot(x - drag.x, y - drag.y) < 6) return;
       drag.started = true;
       drag.placeholder.dataset.dragging = '';
-      entries.classList.add('is-reordering');
       const source = drag.source;
       preview.textContent = source.querySelector('input').value.trim() ||
         (source.classList.contains('editor-section') ? '区分' : '項目');
       line.hidden = true;
       document.body.append(preview, line);
-      window.addEventListener('keydown', escape);
-      window.addEventListener('blur', cancel);
       frame = requestAnimationFrame(draw);
     }
     Object.assign(drag, { x, y });

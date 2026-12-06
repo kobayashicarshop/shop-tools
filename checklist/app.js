@@ -5,7 +5,7 @@ import {
 import { ATTACHMENT_LIMIT, createPdf } from './pdf.js?v=33';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 import { webLinks } from './links.js?v=29';
-import { bindEditorDrag } from './reorder.js?v=35';
+import { bindEditorDrag } from './reorder.js?v=36';
 
 const $ = id => document.getElementById(id);
 const app = $('app');
@@ -546,6 +546,9 @@ function renderEditor(initial) {
     const handle = node('span', undefined, 'editor-drag-handle');
     handle.title = 'ドラッグして並べ替え';
     handle.setAttribute('aria-hidden', 'true');
+    handle.addEventListener('touchstart', event => {
+      if (event.touches.length === 1) event.preventDefault();
+    }, { passive: false });
     const heading = container('div', 'editor-entry-heading', field(label, control), handle);
     const entry = container('div', 'editor-entry ' + (item.section ? 'editor-section' : 'editor-item'),
       heading, ...children);

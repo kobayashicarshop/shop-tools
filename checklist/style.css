@@ -186,6 +186,9 @@ input[type="date"] {
   color: var(--muted);
   cursor: grab;
   touch-action: none;
+}
+.editor-drag-handle, .editor-drag-preview, .editor-entries.is-reordering, .editor-entries.is-reordering * {
+  -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }

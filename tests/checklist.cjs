@@ -76,21 +76,36 @@ async function verifyDragSorting(page, context) {
   const order = async () => (await saved(page))[0].items.map(item => item.id);
   await handle('item-b').waitFor();
 
+  const itemLabel = entry('item-b').getByText('項目名', { exact: true });
+  const selection = () => itemLabel.evaluate(label => ({
+    style: getComputedStyle(label).userSelect || getComputedStyle(label).webkitUserSelect,
+    allowed: label.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }))
+  }));
+  assert.equal((await selection()).allowed, true);
+
   const itemTarget = await point(entry('item-c'), .2);
   if (!safari && !desktop) {
     const touch = await context.newCDPSession(page);
+    await page.evaluate(() => document.addEventListener('touchstart', event => {
+      window.handleTouchPrevented = event.defaultPrevented;
+    }, { once: true, passive: true }));
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await point(handle('item-b'))] });
+    assert.equal(await page.evaluate(() => window.handleTouchPrevented), true, 'The handle suppresses native touch selection');
+    assert.deepEqual(await selection(), { style: 'none', allowed: false }, 'Selection is blocked before the touch moves');
     await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [itemTarget] });
     await marker.waitFor({ timeout: 5000 });
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await touch.detach();
   } else {
     await beginMouse('item-b');
+    assert.deepEqual(await selection(), { style: 'none', allowed: false });
     await page.mouse.move(itemTarget.x, itemTarget.y, { steps: 6 });
     await marker.waitFor({ timeout: 5000 });
     await page.mouse.up();
   }
   assert.deepEqual(await order(), ['section-a', 'item-a', 'section-b', 'item-b', 'item-c', 'section-c']);
+  assert.notEqual((await selection()).style, 'none');
+  assert.equal((await selection()).allowed, true);
 
   await beginMouse('section-b');
   const sectionTarget = await point(group('section-c'), .65);
