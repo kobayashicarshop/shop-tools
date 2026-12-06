@@ -26,6 +26,7 @@ const PUBLIC_FILES = [
   'before-after-tsukurukun/style.css',
   'checklist/index.html',
   'checklist/app.js',
+  'checklist/reorder.js',
   'checklist/store.js',
   'checklist/photos.js',
   'checklist/links.js',

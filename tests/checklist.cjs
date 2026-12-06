@@ -48,6 +48,75 @@ async function checkLayout(page) {
     'Bottom navigation has touch targets of at least 44px');
 }
 
+async function verifyDragSorting(page, context) {
+  const ids = ['section-a', 'item-a', 'item-b', 'section-b', 'item-c', 'section-c'];
+  const items = ids.map(id => ({ id, text: id, note: id + 'の備考', done: id === 'item-b', section: id.startsWith('section') }));
+  const list = { id: 'drag-record', title: '並べ替え確認', description: '', target: '', date: '', updated: new Date().toISOString(),
+    template: false, items };
+  await page.setViewportSize({ width: 480, height: 2400 });
+  await page.evaluate(({ key, list }) => localStorage.setItem(key, JSON.stringify([list])), { key, list });
+  await page.goto(base + '/checklist/#edit/drag-record');
+  await page.reload();
+
+  const entry = id => page.locator(`.editor-entry[data-reorder-id="${id}"]`);
+  const group = id => page.locator(`.editor-group[data-reorder-id="${id}"]`);
+  const handle = id => entry(id).locator('.editor-drag-handle');
+  const marker = page.locator('.editor-drop-line:not([hidden])');
+  const preview = page.locator('.editor-drag-preview');
+  const point = async (element, fraction = .5) => {
+    const box = await element.boundingBox();
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height * fraction) };
+  };
+  const beginMouse = async id => {
+    const start = await point(handle(id));
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    return start;
+  };
+  const order = async () => (await saved(page))[0].items.map(item => item.id);
+  await handle('item-b').waitFor();
+
+  const itemTarget = await point(entry('item-c'), .2);
+  if (!safari && !desktop) {
+    const touch = await context.newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await point(handle('item-b'))] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [itemTarget] });
+    await marker.waitFor({ timeout: 5000 });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch.detach();
+  } else {
+    await beginMouse('item-b');
+    await page.mouse.move(itemTarget.x, itemTarget.y, { steps: 6 });
+    await marker.waitFor({ timeout: 5000 });
+    await page.mouse.up();
+  }
+  assert.deepEqual(await order(), ['section-a', 'item-a', 'section-b', 'item-b', 'item-c', 'section-c']);
+
+  await beginMouse('section-b');
+  const sectionTarget = await point(group('section-c'), .65);
+  await page.mouse.move(sectionTarget.x, sectionTarget.y, { steps: 6 });
+  await marker.waitFor({ timeout: 5000 });
+  assert.equal(await preview.textContent(), 'section-b');
+  await page.mouse.up();
+  const reordered = ['section-a', 'item-a', 'section-c', 'section-b', 'item-b', 'item-c'];
+  assert.deepEqual(await order(), reordered, 'A dragged section keeps its items together');
+
+  await page.setViewportSize({ width: 390, height: 700 });
+  await handle('item-a').scrollIntoViewIfNeeded();
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  const start = await beginMouse('item-a');
+  await page.mouse.move(start.x, 686, { steps: 6 });
+  await page.waitForFunction(y => window.scrollY > y, scrollBefore, { timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.equal(await preview.count(), 0);
+  assert.deepEqual(await order(), reordered, 'Cancelling while autoscrolling preserves the saved order');
+
+  await page.reload();
+  assert.deepEqual(await entry('item-b').locator('input').inputValue(), 'item-b');
+  assert.deepEqual((await saved(page))[0].items, reordered.map(id => items.find(item => item.id === id)));
+}
+
 (async () => {
   const browser = await (safari ? webkit : chromium).launch({ headless: true });
   const context = await browser.newContext({ ...device, acceptDownloads: true, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
@@ -363,6 +432,7 @@ async function checkLayout(page) {
       const box = button.getBoundingClientRect();
       return box.top >= 0 && box.bottom < window.innerHeight;
     }));
+    await verifyDragSorting(page, context);
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);
     console.log('PASS: sections, editing, autosave, search, templates, progress, gated PDF and dedicated/unified backup');

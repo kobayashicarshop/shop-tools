@@ -5,6 +5,7 @@ import {
 import { ATTACHMENT_LIMIT, createPdf } from './pdf.js?v=33';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 import { webLinks } from './links.js?v=29';
+import { bindEditorDrag } from './reorder.js?v=35';
 
 const $ = id => document.getElementById(id);
 const app = $('app');
@@ -539,9 +540,23 @@ function renderEditor(initial) {
     field('タイトル', title), field('説明', description));
   if (!initial.template) top.append(recordFields(initial));
 
+  const stopDrag = bindEditorDrag(entries, findDrop, moveByDrag);
+
+  function editorEntry(item, label, control, ...children) {
+    const handle = node('span', undefined, 'editor-drag-handle');
+    handle.title = 'ドラッグして並べ替え';
+    handle.setAttribute('aria-hidden', 'true');
+    const heading = container('div', 'editor-entry-heading', field(label, control), handle);
+    const entry = container('div', 'editor-entry ' + (item.section ? 'editor-section' : 'editor-item'),
+      heading, ...children);
+    entry.dataset.reorderId = item.id;
+    return entry;
+  }
+
   function drawItems(focusId, moveDirection = 0) {
     const list = lists.find(list => list.id === id);
     if (!list) { open(); return; }
+    stopDrag();
     entries.replaceChildren();
     const groups = groupItems(list.items);
     const positions = new Map(list.items.map((item, index) => [item.id, index]));
@@ -550,11 +565,12 @@ function renderEditor(initial) {
       if (!section && !items.length && groups.length > 1) return;
       const block = node('div', undefined, 'editor-group');
       if (section) {
+        block.dataset.reorderId = section.id;
         const name = input(section.text, 'text', '例：作業前の確認');
         const up = moveButton(section, -1, groupIndex > 1);
         const down = moveButton(section, 1, groupIndex < groups.length - 1);
         bindField(name, id, 'text', section.id);
-        block.append(container('div', 'editor-entry editor-section', field('区分名', name),
+        block.append(editorEntry(section, '区分名', name,
           container('div', 'row item-actions', up, down,
             button('見出しを削除', () => deleteItem(section.id), 'danger'))));
         if (section.id === focusId) {
@@ -571,7 +587,7 @@ function renderEditor(initial) {
         const note = area(item.note, 1);
         bindField(name, id, 'text', item.id);
         bindField(note, id, 'note', item.id);
-        block.append(container('div', 'editor-entry editor-item', field('項目名', name), field('備考', note), noteLinks(note),
+        block.append(editorEntry(item, '項目名', name, field('備考', note), noteLinks(note),
           container('div', 'row item-actions',
             moveButton(item, -1, index > 0), moveButton(item, 1, index < list.items.length - 1),
             button('ここから区分', () => addOne(true, all => all.indexOf(getById(all, item.id)))),
@@ -584,11 +600,60 @@ function renderEditor(initial) {
         const next = all.findIndex((item, index) => index >= start && item.section);
         return next < 0 ? all.length : next;
       };
-      block.append(container('div', 'row', button('＋ 項目', () => addOne(false, end), 'accent')),
+      block.append(container('div', 'row editor-group-end', button('＋ 項目', () => addOne(false, end), 'accent')),
         groupBulk(section?.id, end));
       entries.append(block);
     });
     focus?.focus();
+  }
+
+  function afterEntry(entry) {
+    return entry.nextElementSibling?.dataset.reorderId ?? entry.parentElement.nextElementSibling?.dataset.reorderId ?? null;
+  }
+
+  function findDrop(source, hit, y) {
+    const group = hit?.closest('.editor-group');
+    if (group?.parentElement !== entries) return null;
+    const section = source.classList.contains('editor-section');
+    if (section && !group.dataset.reorderId) return null;
+    const entry = hit.closest('.editor-entry');
+    const anchor = section ? group : entry ?? group.querySelector('.editor-group-end');
+    const rect = anchor.getBoundingClientRect();
+    const before = (!section && !entry) || y < rect.top + rect.height / 2;
+    let beforeId;
+    let afterSource;
+    if (section) {
+      beforeId = (before ? group : group.nextElementSibling)?.dataset.reorderId ?? null;
+      afterSource = source.parentElement.nextElementSibling?.dataset.reorderId ?? null;
+    } else {
+      beforeId = before && entry ? entry.dataset.reorderId : afterEntry(anchor);
+      afterSource = afterEntry(source);
+    }
+    if (beforeId === source.dataset.reorderId || beforeId === afterSource) return null;
+    return { anchor, before, beforeId };
+  }
+
+  function moveByDrag(source, beforeId) {
+    const itemId = source.dataset.reorderId;
+    const { ok, result } = updateList(id, list => {
+      const { items } = list;
+      const item = getById(items, itemId);
+      const start = items.indexOf(item);
+      const nextSection = item.section ? items.findIndex((entry, index) => index > start && entry.section) : start + 1;
+      const end = nextSection < 0 ? items.length : nextSection;
+      const destination = beforeId === null ? items.length : items.indexOf(getById(items, beforeId));
+      if (destination >= start && destination <= end) return;
+      const moved = items.splice(start, end - start);
+      items.splice(destination < start ? destination : destination - moved.length, 0, ...moved);
+      return item.section ? '区分' : '項目';
+    });
+    if (!ok || !result) return;
+    drawItems();
+    notify(result + 'を移動しました');
+    if (!reduceMotion.matches) {
+      const moved = [...entries.querySelectorAll('.editor-entry')].find(entry => entry.dataset.reorderId === itemId);
+      moved?.animate([{ opacity: .55 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
+    }
   }
 
   function groupBulk(sectionId, insertAt) {
