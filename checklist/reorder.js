@@ -1,6 +1,7 @@
 export function bindEditorDrag(entries, findDrop, move) {
   const preview = document.createElement('div');
   preview.className = 'editor-drag-preview';
+  preview.inert = true;
   const line = document.createElement('div');
   line.className = 'editor-drop-line';
   for (const overlay of [preview, line]) overlay.setAttribute('aria-hidden', 'true');
@@ -17,6 +18,7 @@ export function bindEditorDrag(entries, findDrop, move) {
     delete placeholder.dataset.dragging;
     entries.classList.remove('is-reordering');
     preview.remove();
+    preview.replaceChildren();
     line.remove();
     if (entries.hasPointerCapture(pointerId)) entries.releasePointerCapture(pointerId);
   }
@@ -30,7 +32,7 @@ export function bindEditorDrag(entries, findDrop, move) {
       cancel();
       return;
     }
-    const { x, y, source } = drag;
+    const { x, y, source, grabX, grabY } = drag;
     const { left, right } = entries.getBoundingClientRect();
     const edge = Math.min(100, window.innerHeight / 4);
     if (x >= left && x <= right) {
@@ -46,8 +48,8 @@ export function bindEditorDrag(entries, findDrop, move) {
       line.style.width = box.width + 'px';
       line.style.transform = `translate(${box.left}px, ${target.before ? box.top : box.bottom}px)`;
     }
-    const previewLeft = Math.max(8, Math.min(x - 24, document.documentElement.clientWidth - preview.offsetWidth - 8));
-    preview.style.transform = `translate(${previewLeft}px, ${Math.max(8, y - 52)}px)`;
+    const previewLeft = Math.max(4, Math.min(x - grabX, document.documentElement.clientWidth - preview.offsetWidth - 4));
+    preview.style.transform = `translate(${previewLeft}px, ${y - grabY}px)`;
     frame = requestAnimationFrame(draw);
   }
 
@@ -58,7 +60,12 @@ export function bindEditorDrag(entries, findDrop, move) {
     const source = handle.closest('.editor-entry');
     const section = source.classList.contains('editor-section');
     const placeholder = section ? source.parentElement : source;
-    drag = { source, placeholder, pointerId: event.pointerId, x: event.clientX, y: event.clientY, started: false };
+    const { clientX: x, clientY: y } = event;
+    const { left, top, width } = source.getBoundingClientRect();
+    drag = {
+      source, placeholder, pointerId: event.pointerId, x, y, started: false,
+      grabX: x - left, grabY: y - top, width
+    };
     entries.classList.add('is-reordering');
     window.addEventListener('keydown', escape);
     window.addEventListener('blur', cancel);
@@ -76,10 +83,11 @@ export function bindEditorDrag(entries, findDrop, move) {
     if (!drag.started) {
       if (Math.hypot(x - drag.x, y - drag.y) < 6) return;
       drag.started = true;
+      const card = drag.source.cloneNode(true);
+      card.removeAttribute('data-reorder-id');
+      preview.replaceChildren(card);
+      preview.style.width = drag.width + 'px';
       drag.placeholder.dataset.dragging = '';
-      const source = drag.source;
-      preview.textContent = source.querySelector('input').value.trim() ||
-        (source.classList.contains('editor-section') ? '区分' : '項目');
       line.hidden = true;
       document.body.append(preview, line);
       frame = requestAnimationFrame(draw);

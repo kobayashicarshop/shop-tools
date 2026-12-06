@@ -5,7 +5,7 @@ import {
 import { ATTACHMENT_LIMIT, createPdf } from './pdf.js?v=33';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 import { webLinks } from './links.js?v=29';
-import { bindEditorDrag } from './reorder.js?v=36';
+import { bindEditorDrag } from './reorder.js?v=37';
 
 const $ = id => document.getElementById(id);
 const app = $('app');

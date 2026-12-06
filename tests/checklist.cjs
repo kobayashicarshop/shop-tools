@@ -84,23 +84,34 @@ async function verifyDragSorting(page, context) {
   assert.equal((await selection()).allowed, true);
 
   const itemTarget = await point(entry('item-c'), .2);
+  const originalBox = await entry('item-b').boundingBox();
+  const grip = await point(handle('item-b'));
+  const checkLiftedItem = async () => {
+    await marker.waitFor({ timeout: 5000 });
+    assert.notEqual(await preview.getAttribute('inert'), null, 'The lifted card cannot accept input');
+    assert.equal(await preview.locator('input').inputValue(), 'item-b');
+    assert.equal(await preview.locator('textarea').inputValue(), 'item-bの備考');
+    const liftedBox = await preview.boundingBox();
+    assert(Math.abs(liftedBox.width - originalBox.width) < 1, 'The card keeps its width');
+    assert(Math.abs(liftedBox.y + grip.y - originalBox.y - itemTarget.y) < 1, 'The card follows the grip vertically');
+  };
   if (!safari && !desktop) {
     const touch = await context.newCDPSession(page);
     await page.evaluate(() => document.addEventListener('touchstart', event => {
       window.handleTouchPrevented = event.defaultPrevented;
     }, { once: true, passive: true }));
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await point(handle('item-b'))] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [grip] });
     assert.equal(await page.evaluate(() => window.handleTouchPrevented), true, 'The handle suppresses native touch selection');
     assert.deepEqual(await selection(), { style: 'none', allowed: false }, 'Selection is blocked before the touch moves');
     await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [itemTarget] });
-    await marker.waitFor({ timeout: 5000 });
+    await checkLiftedItem();
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await touch.detach();
   } else {
     await beginMouse('item-b');
     assert.deepEqual(await selection(), { style: 'none', allowed: false });
     await page.mouse.move(itemTarget.x, itemTarget.y, { steps: 6 });
-    await marker.waitFor({ timeout: 5000 });
+    await checkLiftedItem();
     await page.mouse.up();
   }
   assert.deepEqual(await order(), ['section-a', 'item-a', 'section-b', 'item-b', 'item-c', 'section-c']);
@@ -111,7 +122,7 @@ async function verifyDragSorting(page, context) {
   const sectionTarget = await point(group('section-c'), .65);
   await page.mouse.move(sectionTarget.x, sectionTarget.y, { steps: 6 });
   await marker.waitFor({ timeout: 5000 });
-  assert.equal(await preview.textContent(), 'section-b');
+  assert.equal(await preview.locator('.editor-section input').inputValue(), 'section-b');
   await page.mouse.up();
   const reordered = ['section-a', 'item-a', 'section-c', 'section-b', 'item-b', 'item-c'];
   assert.deepEqual(await order(), reordered, 'A dragged section keeps its items together');
