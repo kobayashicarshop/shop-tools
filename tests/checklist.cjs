@@ -170,6 +170,8 @@ async function verifyDragSorting(page, context) {
   const attachmentButton = button('添付用PDF（4MB以下）');
   const reportHint = page.locator('#report-requirement');
   const group = name => page.getByRole('region', { name, exact: true });
+  const addRecordItem = button('＋ 項目を追加');
+  const addItemDialog = page.getByRole('dialog', { name: '項目を追加' });
   try {
     await page.goto(base + '/');
     await page.getByRole('link', { name: 'チェックリスト', exact: true }).click();
@@ -187,6 +189,10 @@ async function verifyDragSorting(page, context) {
     assert(await pdfButton.isDisabled(), 'An empty record cannot produce a PDF');
     assert(await attachmentButton.isDisabled(), 'Attachment export requires completed checks too');
     assert((await reportHint.textContent()).includes('チェック項目を追加'));
+    await addRecordItem.click();
+    assert(await addItemDialog.isVisible(), 'Items can be added directly to an empty record');
+    assert.equal(await addItemDialog.getByLabel('追加先の区分').isVisible(), false);
+    await addItemDialog.getByRole('button', { name: 'キャンセル' }).click();
     await button('編集').click();
     await button('＋ 区分を追加').click();
     await text('区分名').fill('動作の確認');
@@ -363,6 +369,27 @@ async function verifyDragSorting(page, context) {
     await checkLayout(page);
     await text('対象名').fill('再利用した記録');
     await check('写真を撮影').check();
+    await check('ＧＰＳの動作').check();
+    await check('配線の固定').check();
+    assert(await pdfButton.isEnabled());
+    await check('未完了のみ表示').check();
+    const templateBefore = (await saved(page)).find(list => list.template);
+    await addRecordItem.click();
+    const submitItem = addItemDialog.getByRole('button', { name: '追加する' });
+    assert(await submitItem.isDisabled(), 'A blank name cannot add an item');
+    const addedName = '車種固有の警告表示を確認';
+    await addItemDialog.getByLabel('項目名').fill(' ' + addedName + ' ');
+    await addItemDialog.getByLabel('追加先の区分').selectOption({ label: '動作の確認' });
+    await submitItem.click();
+    assert(await group('動作の確認').getByRole('checkbox', { name: addedName }).isVisible());
+    assert(await check('未完了のみ表示').isChecked());
+    assert(await pdfButton.isDisabled(), 'A new unchecked item blocks standard export');
+    assert(await attachmentButton.isDisabled(), 'A new unchecked item blocks attachment export');
+    assert.deepEqual((await saved(page)).find(list => list.template), templateBefore, 'Adding to a record preserves its template');
+    await check(addedName).check();
+    assert(await pdfButton.isEnabled());
+    await page.reload();
+    assert(await check(addedName).isChecked(), 'The added item and its status survive a reload');
     await button('‹ 一覧へ').click();
     assert.equal(await button('実施記録').getAttribute('aria-pressed'), 'true');
     const search = page.getByRole('searchbox', { name: 'チェックリストを検索' });

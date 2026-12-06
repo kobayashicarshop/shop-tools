@@ -70,7 +70,7 @@ button.danger { border-color: var(--line); color: var(--danger); }
 button:disabled, label.file:has(:disabled) { opacity: .45; cursor: default; }
 button[aria-busy="true"] { opacity: .8; cursor: progress; }
 button:active:not(:disabled), .file:active { transform: scale(.97); }
-:where(button, input, textarea, summary):focus-visible, .file:focus-within {
+:where(button, input, textarea, select, summary):focus-visible, .file:focus-within {
   outline: 3px solid var(--action);
   outline-offset: 2px;
 }
@@ -122,7 +122,7 @@ h2:focus { outline: none; }
 .empty-card { margin: 0; border-style: dashed; }
 #backup h2 { font-size: 16px; }
 
-input:not([type="checkbox"]):not([type="file"]), textarea {
+input:not([type="checkbox"]):not([type="file"]), textarea, select {
   display: block;
   width: 100%;
   min-width: 0;
@@ -138,7 +138,7 @@ input:not([type="checkbox"]):not([type="file"]), textarea {
   line-height: 1.4;
   transition: border-color var(--press), background-color var(--press);
 }
-input:not([type="checkbox"]):not([type="file"]):focus, textarea:focus {
+input:not([type="checkbox"]):not([type="file"]):focus, textarea:focus, select:focus {
   border-color: var(--action);
 }
 textarea { resize: vertical; }
@@ -434,10 +434,16 @@ input[type="date"] {
   position: sticky;
   top: env(safe-area-inset-top, 0px);
   z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
   padding-block: 10px;
   box-shadow: 0 3px 10px #00000014;
 }
 .record-progress .progress-group { margin-top: 0; }
+.record-add-button { padding-inline: 9px; font-size: 13px; white-space: nowrap; }
+.record-add-actions { justify-content: flex-end; }
 html:has(.record-progress) { scroll-padding-top: calc(4.75rem + env(safe-area-inset-top, 0px)); }
 .progress-heading {
   display: flex;
@@ -641,7 +647,7 @@ dialog::backdrop { background: #00000080; }
 }
 @media (prefers-reduced-motion: reduce) {
   button, .file, .mark, .mark::before, .progress-bar, .record-item,
-  input:not([type="checkbox"]):not([type="file"]), textarea, .checklist-page .tool-nav a { transition: none; }
+  input:not([type="checkbox"]):not([type="file"]), textarea, select, .checklist-page .tool-nav a { transition: none; }
   button:active:not(:disabled), .file:active, .check:active .mark, .checklist-page .tool-nav a:active { transform: none; }
   .toast, dialog[open], button[aria-busy="true"]::before, .photo-status[data-phase="saving"]::before,
   button[data-task-complete]::before, .record-progress [data-stage="complete"] .progress-rate::before { animation: none; }

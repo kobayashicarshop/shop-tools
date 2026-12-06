@@ -326,6 +326,14 @@ function groupItems(items) {
   return groups;
 }
 
+function sectionEnd(items, sectionId) {
+  const section = sectionId ? getById(items, sectionId) : null;
+  if (section && !section.section) throw new Error('追加先の区分が見つかりません。');
+  const start = section ? items.indexOf(section) + 1 : 0;
+  const next = items.findIndex((item, index) => index >= start && item.section);
+  return next < 0 ? items.length : next;
+}
+
 function recordGroups(list) {
   return groupItems(list.items.filter(item => item.section || isCheckItem(item))).filter(group => group.items.length);
 }
@@ -598,11 +606,7 @@ function renderEditor(initial) {
         if (item.id === focusId) focus = name;
       }
 
-      const end = all => {
-        const start = section ? all.indexOf(getById(all, section.id)) + 1 : 0;
-        const next = all.findIndex((item, index) => index >= start && item.section);
-        return next < 0 ? all.length : next;
-      };
+      const end = all => sectionEnd(all, section?.id);
       block.append(container('div', 'row editor-group-end', button('＋ 項目', () => addOne(false, end), 'accent')),
         groupBulk(section?.id, end));
       entries.append(block);
@@ -977,6 +981,64 @@ $('photo-dialog').addEventListener('click', event => {
   if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dialog.close();
 });
 
+function recordItemAdder(id, onAdded) {
+  const title = node('h2', '項目を追加');
+  title.id = 'record-add-title';
+  const name = input('', 'text', '例：車種固有の表示を確認');
+  name.required = true;
+  const section = node('select');
+  const sectionField = field('追加先の区分', section);
+  const error = node('p', '', 'error');
+  error.hidden = true;
+  error.setAttribute('role', 'alert');
+  const submit = node('button', '追加する', 'primary');
+  submit.type = 'submit';
+  const cancel = button('キャンセル', () => dialog.close());
+  const form = container('form', undefined, field('項目名', name), sectionField, error,
+    container('div', 'row record-add-actions', cancel, submit));
+  const dialog = container('dialog', undefined, title, form);
+  dialog.setAttribute('aria-labelledby', title.id);
+  name.addEventListener('input', () => { submit.disabled = !name.value.trim(); });
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const text = name.value.trim();
+    if (!text || busy) return;
+    const item = newItem(text);
+    const { ok, result: list } = updateList(id, current => {
+      if (current.template) throw new Error('実施記録を開き直してください。');
+      current.items.splice(sectionEnd(current.items, section.value), 0, item);
+      return current;
+    });
+    if (!ok) {
+      error.textContent = $('error-message').textContent;
+      error.hidden = false;
+      return;
+    }
+    dialog.close();
+    onAdded(list, item);
+    notify('項目を追加しました');
+  });
+
+  const control = button('＋ 項目を追加', () => {
+    const list = selectedList();
+    if (!list || busy) return;
+    const sections = list.items.filter(item => item.section);
+    section.replaceChildren(new Option('区分なし', ''),
+      ...sections.map(item => new Option(sectionTitle(item), item.id)));
+    sectionField.hidden = !sections.length;
+    section.value = sections.at(-1)?.id ?? '';
+    name.value = '';
+    submit.disabled = true;
+    error.hidden = true;
+    dialog.showModal();
+    name.focus();
+  }, 'accent record-add-button');
+  control.dataset.task = '';
+  control.setAttribute('aria-haspopup', 'dialog');
+  return { control, dialog };
+}
+
 function renderRecord(initial) {
   const id = initial.id;
   const meter = progress();
@@ -990,21 +1052,24 @@ function renderRecord(initial) {
     }
   }, 'danger');
   const empty = container('div', 'card empty-card', node('p', undefined, 'hint'));
-  const groups = [];
+  let groups = [];
   const entries = new Map();
-  for (const { section, items } of recordGroups(initial)) {
-    const element = node('section', undefined, 'record-group');
-    let count;
-    if (section) {
-      const title = node('h3', sectionTitle(section));
-      title.id = 'record-section-' + groups.length;
-      count = node('span', undefined, 'section-count');
-      element.setAttribute('aria-labelledby', title.id);
-      element.append(container('header', 'section-heading', title, count));
-    }
-    groups.push({ element, count, ids: items.map(item => item.id) });
-    for (const item of items) element.append(recordItem(item));
-    sections.append(element);
+
+  function drawGroups(list) {
+    groups = recordGroups(list).map(({ section, items }, index) => {
+      const element = node('section', undefined, 'record-group');
+      let count;
+      if (section) {
+        const title = node('h3', sectionTitle(section));
+        title.id = 'record-section-' + index;
+        count = node('span', undefined, 'section-count');
+        element.setAttribute('aria-labelledby', title.id);
+        element.append(container('header', 'section-heading', title, count));
+      }
+      for (const item of items) element.append(entries.get(item.id)?.entry ?? recordItem(item));
+      return { element, count, ids: items.map(item => item.id) };
+    });
+    sections.replaceChildren(...groups.map(group => group.element));
   }
 
   function recordItem(item) {
@@ -1037,7 +1102,7 @@ function renderRecord(initial) {
     return selectedList()?.items.find(item => item.id === itemId)?.done ?? false;
   }
   function focusNextItem(itemId) {
-    const ordered = [...entries.keys()];
+    const ordered = groups.flatMap(group => group.ids);
     const index = ordered.indexOf(itemId);
     const nearest = [...ordered.slice(index + 1), ...ordered.slice(0, index).reverse()]
       .map(id => entries.get(id)).find(item => !item.entry.hidden);
@@ -1075,7 +1140,7 @@ function renderRecord(initial) {
       visible += groupVisible;
     }
     empty.hidden = visible > 0;
-    empty.firstElementChild.textContent = total ? '未完了の項目はありません。' : '編集画面から項目を追加できます。';
+    empty.firstElementChild.textContent = total ? '未完了の項目はありません。' : 'チェック項目はまだありません。';
   }
 
   only.addEventListener('change', updateChecks);
@@ -1098,14 +1163,22 @@ function renderRecord(initial) {
     report.scrollIntoView({ behavior, block: 'start' });
     reportTitle.focus({ preventScroll: true });
   }, 'report-link');
+  const addItem = recordItemAdder(id, (list, item) => {
+    drawGroups(list);
+    updateChecks();
+    const added = entries.get(item.id);
+    added.entry.scrollIntoView({ block: 'center' });
+    added.control.focus({ preventScroll: true });
+  });
+  drawGroups(initial);
   app.append(
     container('div', 'row top-actions', button('‹ 一覧へ', () => open()),
       container('div', 'row', button('編集', () => open('edit', id)), jumpToReport)),
     container('section', 'card record-header', heading(titleOf(initial)),
       ...(initial.description ? [node('p', initial.description, 'description')] : []), recordFields(initial)),
-    container('div', 'card record-progress', meter.element),
+    container('div', 'card record-progress', meter.element, addItem.control),
     container('section', 'record-content', container('div', 'card row checklist-controls', filter, reset), sections, empty),
-    report);
+    report, addItem.dialog);
   updateChecks();
 }
 
