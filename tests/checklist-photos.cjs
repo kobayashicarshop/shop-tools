@@ -398,6 +398,12 @@ async function verifyAttachmentLimit(page) {
     await first.locator('.photo-thumb').nth(15).waitFor({ state: 'detached' });
     await btn(page, '元に戻す').click();
     await thumbnails(first, 16);
+    await first.getByRole('button', { name: '「' + wiring + '」を削除' }).click();
+    assert.equal(await first.count(), 0);
+    await btn(page, '元に戻す').click();
+    await thumbnails(first, 16);
+    assert.deepEqual((await local(page))[0].items, originalState[0].items,
+      'Undo restores the item in place with its check, notes and original photo references');
     if (outputDir) await page.screenshot({ path: path.join(outputDir, safari ? 'record-ios.png' : 'record-android.png') });
 
     const progress = page.getByRole('progressbar');

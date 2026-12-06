@@ -210,6 +210,41 @@ function updateList(id, update) {
   });
 }
 
+function removeItemWithUndo(listId, itemId, { recordOnly = false, onRemove, onRestore }) {
+  if (busy) return;
+  const { ok, result } = updateList(listId, list => {
+    const item = getById(list.items, itemId);
+    if (recordOnly && (list.template || item.section)) throw new Error('実施記録を開き直してください。');
+    const index = list.items.indexOf(item);
+    const previousId = list.items[index - 1]?.id;
+    const nextId = list.items[index + 1]?.id;
+    list.items.splice(index, 1);
+    return { list, item, index, previousId, nextId };
+  });
+  if (!ok) return;
+  const { list, item, index, previousId, nextId } = result;
+  onRemove(list, item);
+  offerUndo(item.section ? '見出しを削除しました' : '項目を削除しました', () => {
+    if (busy) return false;
+    const restored = updateList(listId, current => {
+      if (recordOnly && current.template) throw new Error('実施記録を開き直してください。');
+      if (current.items.some(entry => entry.id === itemId)) return current;
+      let position = current.items.findIndex(entry => entry.id === nextId);
+      if (position < 0) {
+        const previous = current.items.findIndex(entry => entry.id === previousId);
+        position = previous >= 0 ? previous + 1 : index;
+      }
+      current.items.splice(position, 0, item);
+      return current;
+    });
+    if (restored.ok) onRestore(restored.result, item);
+    return restored.ok;
+  }, () => {
+    // The orphan grace period protects undo in another record that shares the photo.
+    if (item.photos?.length) tidyPhotos();
+  });
+}
+
 function bindField(control, listId, key, entryId) {
   control.addEventListener('input', () => {
     const value = control.value;
@@ -718,27 +753,14 @@ function renderEditor(initial) {
     }
   }
   function deleteItem(itemId) {
-    const { ok, result } = updateList(id, list => {
-      const item = getById(list.items, itemId);
-      const index = list.items.indexOf(item);
-      const nextId = list.items[index + 1]?.id;
-      list.items.splice(index, 1);
-      return { item, index, nextId };
-    });
-    if (!ok) return;
-    drawItems();
-    offerUndo(result.item.section ? '見出しを削除しました' : '項目を削除しました', () => {
-      const restored = updateList(id, list => {
-        if (list.items.some(item => item.id === itemId)) return;
-        const nextIndex = list.items.findIndex(item => item.id === result.nextId);
-        list.items.splice(nextIndex < 0 ? result.index : nextIndex, 0, result.item);
-      }).ok;
-      if (restored) {
-        if (view === 'edit' && selectedList()?.id === id) drawItems(itemId);
-        else render();
+    removeItemWithUndo(id, itemId, {
+      onRemove: () => drawItems(),
+      onRestore() {
+        if (entries.isConnected) drawItems(itemId);
+        else if (selectedList()?.id === id) render();
+        else refreshList?.();
       }
-      return restored;
-    }, () => releasePhotos(result.item.photos));
+    });
   }
 
   const addSection = button('＋ 区分を追加', () => addOne(true, items => items.length));
@@ -753,7 +775,7 @@ function clearPhotoUrls(urls) {
   urls.clear();
 }
 
-function photoPanel(listId, initial, title, pasteTarget) {
+function photoPanel(listId, initial, title, pasteTarget, ...actions) {
   const entryId = initial.id;
   const gallery = node('div', undefined, 'photo-grid');
   const status = node('span', undefined, 'photo-status hint');
@@ -775,7 +797,7 @@ function photoPanel(listId, initial, title, pasteTarget) {
     void attachPhotos(files);
   });
   const picker = container('label', 'file', node('span', '写真を追加'), upload);
-  const controls = container('div', 'row photo-actions', picker, status);
+  const controls = container('div', 'row photo-actions', picker, status, ...actions);
   const panel = container('div', 'photo-panel', controls, gallery);
   let renderVersion = 0;
 
@@ -1084,7 +1106,10 @@ function renderRecord(initial) {
     bindField(note, id, 'note', item.id);
     const noteField = field('備考', note);
     noteField.classList.add('record-note');
-    const entry = container('div', 'record-item', label, noteField, noteLinks(note), photoPanel(id, item, text, note));
+    const remove = button('項目を削除', () => deleteRecordItem(item.id), 'danger record-item-remove');
+    remove.setAttribute('aria-label', '「' + text + '」を削除');
+    remove.dataset.task = '';
+    const entry = container('div', 'record-item', label, noteField, noteLinks(note), photoPanel(id, item, text, note, remove));
     entries.set(item.id, { entry, control, complete });
     control.addEventListener('change', () => {
       const before = initialItemState(item.id);
@@ -1098,15 +1123,36 @@ function renderRecord(initial) {
     });
     return entry;
   }
+  function deleteRecordItem(itemId) {
+    removeItemWithUndo(id, itemId, {
+      recordOnly: true,
+      onRemove(list) {
+        const ordered = groups.flatMap(group => group.ids);
+        entries.delete(itemId);
+        drawGroups(list);
+        updateChecks();
+        focusNextItem(itemId, ordered);
+      },
+      onRestore(list) {
+        if (sections.isConnected) {
+          drawGroups(list);
+          updateChecks();
+          const restored = entries.get(itemId);
+          if (restored && !restored.entry.hidden) restored.control.focus({ preventScroll: true });
+        } else if (selectedList()?.id === id) render();
+        else refreshList?.();
+      }
+    });
+  }
   function initialItemState(itemId) {
     return selectedList()?.items.find(item => item.id === itemId)?.done ?? false;
   }
-  function focusNextItem(itemId) {
-    const ordered = groups.flatMap(group => group.ids);
+  function focusNextItem(itemId, ordered = groups.flatMap(group => group.ids)) {
     const index = ordered.indexOf(itemId);
     const nearest = [...ordered.slice(index + 1), ...ordered.slice(0, index).reverse()]
-      .map(id => entries.get(id)).find(item => !item.entry.hidden);
-    (nearest?.control ?? only).focus({ preventScroll: true });
+      .map(id => entries.get(id)).find(item => item?.entry.isConnected && !item.entry.hidden);
+    const fallback = only.disabled ? addItem.control : only;
+    (nearest?.control ?? fallback).focus({ preventScroll: true });
   }
   function updateChecks() {
     const list = selectedList();
