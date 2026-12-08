@@ -250,7 +250,10 @@ body.photo-page { padding-bottom: calc(166px + var(--toolbar-safe)) !important; 
 .slider-layer { position: absolute; inset: 0; overflow: hidden; }
 .slider-layer .slider-photo { inset: 0 auto auto 0; object-fit: fill; }
 .slider-layer.after { z-index: 2; clip-path: inset(0 0 0 var(--compare-position)); }
+.slider-layer.after[data-corrected="true"] { background: var(--tool-soft); }
 .slider-surface[data-aligning="true"] .slider-layer.after { clip-path: none; opacity: .5; }
+.slider-surface[data-aligning="true"] .slider-layer.after[data-corrected="true"] { background: transparent; }
+.perspective-result { position: absolute; inset: 0; padding: 8px; font-size: 13px; }
 .slider-surface[data-aligning="true"] :is(.divider-line, .handle, .label) { display: none; }
 .compare .slider-label-right { right: 8px; left: auto; }
 .divider-line { position: absolute; z-index: 4; inset-block: 0; left: var(--compare-position); width: 3px; background: #fff; box-shadow: 0 0 4px #0005; pointer-events: none; }
@@ -297,7 +300,7 @@ body.photo-page { padding-bottom: calc(166px + var(--toolbar-safe)) !important; 
 .footer-actions .btn, .pdf-dialog .button-row .btn { flex: 1 1 0; min-width: 0; padding-inline: 5px; }
 .photo-page .tool-toast { bottom: calc(166px + var(--toolbar-safe)); }
 
-.pdf-dialog {
+.pdf-dialog, .perspective-dialog {
   width: min(calc(100% - 20px), 610px);
   max-height: calc(100dvh - 24px);
   padding: 0;
@@ -307,7 +310,7 @@ body.photo-page { padding-bottom: calc(166px + var(--toolbar-safe)) !important; 
   background: var(--tool-surface);
   color: var(--tool-ink);
 }
-.pdf-dialog::backdrop { background: #0007; }
+.pdf-dialog::backdrop, .perspective-dialog::backdrop { background: #0007; }
 .pdf-dialog-content { display: flex; flex-direction: column; gap: 8px; max-height: calc(100dvh - 26px); padding: 12px; }
 .pdf-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .pdf-dialog-head h2 { margin: 0; font-size: 19px; }
@@ -337,6 +340,77 @@ body.photo-page { padding-bottom: calc(166px + var(--toolbar-safe)) !important; 
 #pdfPreviewStatus { margin: 0; }
 #pdfPreviewStatus:empty { display: none; }
 
+.perspective-dialog-content {
+  display: flex;
+  flex-direction: column;
+  height: min(calc(100dvh - 26px), 790px);
+  gap: 8px;
+  padding: 12px;
+  overflow-y: auto;
+}
+.perspective-help, #perspectiveStatus { margin: 0; }
+.perspective-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.perspective-tabs button[aria-pressed="true"] { background: var(--tool-action); color: #fff; }
+.perspective-viewport {
+  flex: 1 1 auto;
+  min-height: 130px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--tool-soft);
+}
+.perspective-picture { position: relative; width: 0; margin-inline: auto; }
+.perspective-target {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  line-height: 0;
+  cursor: crosshair;
+  background: transparent;
+  touch-action: pan-x pan-y;
+}
+button.perspective-target:active:not(:disabled) { transform: none; }
+.perspective-target img { display: block; width: 100%; height: auto; user-select: none; }
+.perspective-target:not(:focus-visible) .perspective-cursor { display: none; }
+.perspective-cursor, .perspective-point { position: absolute; transform: translate(-50%, -50%); }
+.perspective-cursor {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--tool-action);
+  pointer-events: none;
+}
+.perspective-points { position: absolute; inset: 0; pointer-events: none; }
+.perspective-point {
+  width: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #0009;
+  background: var(--tool-action);
+  color: #fff;
+  pointer-events: auto;
+}
+.perspective-point:not(:disabled):hover { background: var(--tool-action); }
+button.perspective-point:active:not(:disabled) { transform: translate(-50%, -50%); }
+.perspective-point[aria-pressed="true"] {
+  border-color: var(--tool-action);
+  background: #fffc;
+  color: var(--tool-ink);
+  pointer-events: none;
+}
+.perspective-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.perspective-actions .btn { flex: 1 1 auto; padding-inline: 8px; }
+
 @media (max-width: 500px) {
   .topbar h1 { font-size: 23px; }
   .topbar .status { font-size: 12px; }
@@ -348,4 +422,4 @@ body.photo-page { padding-bottom: calc(166px + var(--toolbar-safe)) !important; 
   .pdf-dialog-content { overflow-y: auto; }
   .pdf-page-view { flex-shrink: 0; height: 52dvh; }
 }
-@media print { .footer-actions, .pdf-dialog { display: none; } }
+@media print { .footer-actions, .pdf-dialog, .perspective-dialog { display: none; } }

@@ -25,6 +25,7 @@ const PUBLIC_FILES = [
   'before-after-tsukurukun/index.html',
   'before-after-tsukurukun/style.css',
   'before-after-tsukurukun/report-pdf.js',
+  'before-after-tsukurukun/perspective.js',
   'before-after-tsukurukun/vendor/pdf-lib-1.17.1.min.js',
   'before-after-tsukurukun/vendor/fontkit-1.1.1.min.js',
   'before-after-tsukurukun/vendor/mplus-1p-regular.woff',

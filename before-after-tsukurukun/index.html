@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../shared/tool-ui.css?v=26">
 <link rel="stylesheet" href="../shared/shell.css?v=25" data-tool-style>
-<link rel="stylesheet" href="./style.css?v=42">
+<link rel="stylesheet" href="./style.css?v=43">
 </head>
 <body class="tool-page photo-page">
 <main id="photoEditor" class="app tool-width" inert>
@@ -45,17 +45,40 @@
   <div class="button-row"><button id="sharePdf" class="btn soft" disabled hidden>PDFを共有</button><button id="savePreviewPdf" class="btn primary" disabled>PDFを保存</button></div>
  </div>
 </dialog>
+<dialog id="perspectiveDialog" class="perspective-dialog" aria-labelledby="perspectiveTitle">
+ <div class="perspective-dialog-content">
+  <header class="pdf-dialog-head"><h2 id="perspectiveTitle">角度を合わせる</h2><button id="closePerspective" class="btn soft" type="button">閉じる</button></header>
+  <p class="hint perspective-help">床板の角など、離れた4か所を両方の写真で同じ順番に選びます。</p>
+  <div class="perspective-tabs" role="group" aria-label="目印を選ぶ写真">
+   <button type="button" data-perspective-side="before" class="btn soft" aria-pressed="true">作業前 0/4</button>
+   <button type="button" data-perspective-side="after" class="btn soft" aria-pressed="false">作業後 0/4</button>
+  </div>
+  <div id="perspectiveViewport" class="perspective-viewport">
+   <div id="perspectivePicture" class="perspective-picture">
+    <button id="perspectiveTarget" class="perspective-target" type="button" aria-label="写真上の目印を選ぶ"><img id="perspectivePhoto" alt="" draggable="false"><span class="perspective-cursor" aria-hidden="true"></span></button>
+    <div id="perspectivePoints" class="perspective-points"></div>
+   </div>
+  </div>
+  <p id="perspectiveStatus" class="foot-status" role="status"></p>
+  <div class="perspective-actions">
+   <button id="perspectiveZoom" type="button" class="btn soft" aria-pressed="false">2倍に拡大</button>
+   <button id="perspectiveUndo" type="button" class="btn soft">1点戻す</button>
+   <button id="perspectiveClear" type="button" class="btn danger" hidden>補正を解除</button>
+   <button id="perspectiveApply" type="button" class="btn primary" disabled>4点で合わせる</button>
+  </div>
+ </div>
+</dialog>
 <div id="toast" class="tool-toast" role="status"></div>
 <script>(()=>{'use strict';
 const $=id=>document.getElementById(id);
 const DB='before_after_tsukurukun_v1',STORE='drafts',CURRENT='current',IDENTITY='before_after_tsukurukun_identity_v1';
 const state={title:'作業前後のご報告',date:'',company:'',staff:'',customer:'',note:'',pairs:[]};
 const emptyAdj=()=>({zoom:1,x:0,y:0});
-const newPair=()=>({id:crypto.randomUUID?.()||String(Date.now())+Math.random(),kind:'pair',title:'',comment:'',before:'',after:'',mode:'lr',slider:50,labels:true,beforeAdj:emptyAdj(),afterAdj:emptyAdj(),pdfLayout:'auto',markers:{before:null,after:null}});
+const newPair=()=>({id:crypto.randomUUID?.()||String(Date.now())+Math.random(),kind:'pair',title:'',comment:'',before:'',after:'',mode:'lr',slider:50,labels:true,beforeAdj:emptyAdj(),afterAdj:emptyAdj(),pdfLayout:'auto',markers:{before:null,after:null},perspective:null});
 const newSingle=()=>({id:crypto.randomUUID?.()||String(Date.now())+Math.random(),kind:'single',title:'',comment:'',photo:'',photoAdj:emptyAdj()});
 const isSingle=p=>p.kind==='single';
 const isReady=p=>isSingle(p)?!!p.photo:!!(p.before&&p.after);
-let db=null,saveTimer=0,photoTask=null,pdfWorking=false,pdfPreview=null;
+let db=null,saveTimer=0,photoTask=null,pdfWorking=false,pdfPreview=null,perspectiveEditor=null;
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const validModes=new Set(['lr','tb','slider']);
 const COMPARISON_IMAGE = {width:1400, height:980, margin:38, top:60};
@@ -102,9 +125,14 @@ function migrate(raw){
   state.pairs=raw.pairs.slice(0,30).filter(p=>p&&typeof p==='object').map(p=>{
    const common={id:String(p.id||newPair().id),title:String(p.title||'').slice(0,70),comment:String(p.comment||'').slice(0,250)};
    if(p.kind==='single')return {...common,kind:'single',photo:typeof p.photo==='string'?p.photo:'',photoAdj:adj(p.photoAdj)};
-   return {...common,kind:'pair',before:typeof p.before==='string'?p.before:'',after:typeof p.after==='string'?p.after:'',mode:validModes.has(p.mode)?p.mode:'lr',slider:clamp(p.slider??50,0,100),labels:p.labels!==false,beforeAdj:adj(p.beforeAdj),afterAdj:adj(p.afterAdj),pdfLayout:pdfLayouts.has(p.pdfLayout)?p.pdfLayout:'auto',markers:{before:savedMarker(p.markers?.before),after:savedMarker(p.markers?.after)}};
+   return {...common,kind:'pair',before:typeof p.before==='string'?p.before:'',after:typeof p.after==='string'?p.after:'',mode:validModes.has(p.mode)?p.mode:'lr',slider:clamp(p.slider??50,0,100),labels:p.labels!==false,beforeAdj:adj(p.beforeAdj),afterAdj:adj(p.afterAdj),pdfLayout:pdfLayouts.has(p.pdfLayout)?p.pdfLayout:'auto',markers:{before:savedMarker(p.markers?.before),after:savedMarker(p.markers?.after)},perspective:savedPerspective(p.perspective,adj)};
   });
  }
+}
+function savedPerspective(value, adjustment) {
+ if (!value || !['before', 'after'].every(side => Array.isArray(value[side]) && value[side].length === 4 && value[side].every(point =>
+  Array.isArray(point) && point.length === 2 && point.every(coordinate => Number.isFinite(coordinate) && coordinate >= 0 && coordinate <= 1)))) return null;
+ return {before:value.before, after:value.after, adjust:adjustment(value.adjust)};
 }
 function savedMarker(marker) {
  if (!marker?.kind || !markerKinds.has(marker.kind)) return null;
@@ -133,6 +161,8 @@ const photoNames = { before: '作業前', after: '作業後', photo: '掲載す�
 const hasPhoto = pair => isSingle(pair) ? Boolean(pair.photo) : Boolean(pair.before || pair.after);
 const itemTitle = (pair, index) => pair.title || (isSingle(pair) ? `単体写真 ${index + 1}` : `比較写真 ${index + 1}`);
 const getCard = id => $('pairs').querySelector(`[data-pair="${CSS.escape(id)}"]`);
+const sliderPerspective = pair => pair.mode === 'slider' ? pair.perspective : null;
+const photoAdjustment = (pair, side) => side === 'after' && sliderPerspective(pair) ? pair.perspective.adjust : pair[side + 'Adj'];
 
 function transform(adj) {
  return `translate(${adj.x}%,${adj.y}%) scale(${adj.zoom})`;
@@ -167,14 +197,17 @@ function preview(pair, aligning = false) {
  const afterLabel = pair.labels ? comparisonLabel('AFTER', pair.mode === 'slider') : '';
  if (pair.mode === 'slider') {
   const id = escape(pair.id);
+  const correction = sliderPerspective(pair);
+  const afterAdjustment = photoAdjustment(pair, 'after');
   return `<div class="slider-toolbar">
    <button type="button" class="btn soft" data-align-mode="${id}" aria-controls="alignment-${id}" aria-expanded="${aligning}">${aligning ? '比較に戻る' : '重ねて位置合わせ'}</button>
+   <button type="button" class="btn soft" data-perspective="${id}">${correction ? '角度補正を編集' : '角度を合わせる'}</button>
    <p class="hint" data-align-hint id="alignment-hint-${id}" ${aligning ? '' : 'hidden'}>作業後の写真を動かして、作業前と輪郭を重ねます。</p>
   </div>
   <div class="compare slider" style="aspect-ratio:${SLIDER_FRAME.width} / ${SLIDER_FRAME.height}">
    <div class="slider-surface" data-slide-surface="${id}" data-aligning="${aligning}" tabindex="${aligning ? 0 : -1}" role="group" aria-label="作業後の写真を移動" aria-describedby="alignment-hint-${id}" style="--compare-position:${pair.slider}%">
     <div class="slider-layer" data-preview-photo="before">${previewPhoto(pair, 'before', true)}${beforeLabel}</div>
-    <div class="slider-layer after" data-preview-photo="after">${previewPhoto(pair, 'after', true)}${afterLabel}</div>
+    <div class="slider-layer after" data-preview-photo="after" ${correction ? 'data-corrected="true"' : ''}>${correction ? '<div class="perspective-result" data-perspective-result></div>' : previewPhoto(pair, 'after', true)}${afterLabel}</div>
     <div class="divider-line"></div>
     <div class="handle" aria-hidden="true">↔</div>
    </div>
@@ -182,9 +215,9 @@ function preview(pair, aligning = false) {
   <div class="slider-row" ${aligning ? 'hidden' : ''}><label>比較位置 <input data-slider="${id}" type="range" min="0" max="100" value="${pair.slider}"> <span data-slider-value>${pair.slider}%</span></label></div>
   <div class="alignment-controls" id="alignment-${id}" ${aligning ? '' : 'hidden'}>
    <div class="alignment-zoom" role="group" aria-label="作業後の拡大率">
-    <button type="button" class="btn soft" data-align-zoom="-1" data-id="${id}" aria-label="作業後を縮小" ${pair.afterAdj.zoom <= 1 ? 'disabled' : ''}>−</button>
-    <output data-alignment-zoom>${Math.round(pair.afterAdj.zoom * 100)}%</output>
-    <button type="button" class="btn soft" data-align-zoom="1" data-id="${id}" aria-label="作業後を拡大" ${pair.afterAdj.zoom >= 3 ? 'disabled' : ''}>＋</button>
+    <button type="button" class="btn soft" data-align-zoom="-1" data-id="${id}" aria-label="作業後を縮小" ${afterAdjustment.zoom <= 1 ? 'disabled' : ''}>−</button>
+    <output data-alignment-zoom>${Math.round(afterAdjustment.zoom * 100)}%</output>
+    <button type="button" class="btn soft" data-align-zoom="1" data-id="${id}" aria-label="作業後を拡大" ${afterAdjustment.zoom >= 3 ? 'disabled' : ''}>＋</button>
    </div>
    <button type="button" class="btn soft" data-reset-adj="${id}" data-side="after" aria-label="作業後の位置を戻す">位置を戻す</button>
   </div>`;
@@ -197,7 +230,7 @@ function preview(pair, aligning = false) {
 
 function adjustHtml(pair, side) {
  const id = escape(pair.id);
- const adj = pair[side + 'Adj'];
+ const adj = photoAdjustment(pair, side);
  const sliders = [['zoom', '拡大', 1, 3, .01], ['x', '左右', -55, 55, .1], ['y', '上下', -55, 55, .1]];
  return `<div class="adjust"><b>${photoNames[side]}</b>
   ${sliders.map(([key, text, min, max, step]) => `<label>${text}<input aria-label="${photoNames[side]}の${text}" data-adjust="${id}" data-side="${side}" data-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${adj[key]}"></label>`).join('')}
@@ -216,7 +249,7 @@ function comparisonSettings(pair, open) {
    <div class="preview-frame">${open ? preview(pair) : ''}</div>
    ${single ? '' : `<label class="switch-line tool-toggle"><input data-labels="${id}" type="checkbox" ${pair.labels ? 'checked' : ''}><span class="toggle-track" aria-hidden="true"></span>BEFORE / AFTER の文字を表示</label>`}
    <div class="adjustments ${single ? 'single' : ''}">${(single ? ['photo'] : ['before', 'after']).map(side => adjustHtml(pair, side)).join('')}</div>
-   <p class="hint">${single ? '位置調整はPDFにも反映されます。' : 'ここで選んだ並び方は比較画像に使います。写真の拡大・位置はPDFにも反映されます。'}</p>
+   <p class="hint">${single ? '位置調整はPDFにも反映されます。' : '角度補正はスライダーと比較画像に反映されます。PDFの並び方は「PDFの配置・目印」で選べます。'}</p>
   </div>
  </details>`;
 }
@@ -352,12 +385,44 @@ function renderItem(pair) {
  updateOutputControls();
 }
 
-function updatePreview(pair) {
+function updatePreview(pair, {align, warped} = {}) {
  const frame = getCard(pair.id).querySelector('.preview-frame');
  if (!frame?.closest('details').open) return;
- const aligning = frame.querySelector('[data-aligning]')?.dataset.aligning === 'true';
+ const aligning = align ?? (frame.querySelector('[data-aligning]')?.dataset.aligning === 'true');
  frame.innerHTML = preview(pair, aligning);
- if (pair.mode === 'slider') for (const side of ['before', 'after']) updateTransform(pair, side);
+ if (pair.mode === 'slider') {
+  for (const side of ['before', 'after']) updateTransform(pair, side);
+  renderPerspectivePreview(pair, warped);
+ }
+}
+
+async function makePerspectiveCanvas(pair, {reference, source, longEdge} = {}) {
+ const job = pair.perspective;
+ const [{fitPerspective, warpAfterPhoto}, before, after] = await Promise.all([
+  import('./perspective.js?v=43'), reference || loadImage(pair.before), source || loadImage(pair.after)
+ ]);
+ const transform = fitPerspective(job.before, job.after);
+ const canvas = document.createElement('canvas');
+ warpAfterPhoto(canvas, before, after, transform, longEdge);
+ return canvas;
+}
+
+async function renderPerspectivePreview(pair, prepared) {
+ const area = getCard(pair.id).querySelector('[data-perspective-result]');
+ if (!area) return;
+ area.textContent = '角度を合わせています…';
+ try {
+  const canvas = prepared || await makePerspectiveCanvas(pair);
+  if (!area.isConnected) return;
+  canvas.className = 'preview-photo slider-photo';
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', '角度を補正した作業後の写真');
+  area.replaceChildren(canvas);
+  updateTransform(pair, 'after');
+ } catch (error) {
+  if (area.isConnected) area.textContent = '角度補正を開いて、同じ4点を確認してください。';
+  console.error(error);
+ }
 }
 
 function positionSlider(pair) {
@@ -368,10 +433,10 @@ function positionSlider(pair) {
 
 function updateTransform(pair, side) {
  const card = getCard(pair.id);
- const adjustment = pair[side + 'Adj'];
- const image = card.querySelector(`[data-preview-photo="${side}"] img`);
+ const adjustment = photoAdjustment(pair, side);
+ const image = card.querySelector(`[data-preview-photo="${side}"] :is(img, canvas)`);
  if (image?.classList.contains('slider-photo')) {
-  if (image.naturalWidth && image.naturalHeight) {
+  if (image.naturalWidth || image instanceof HTMLCanvasElement) {
    const rect = coverPhotoRect(image, SLIDER_FRAME.width, SLIDER_FRAME.height, adjustment);
    image.style.width = `${rect.width / SLIDER_FRAME.width * 100}%`;
    image.style.height = `${rect.height / SLIDER_FRAME.height * 100}%`;
@@ -390,7 +455,7 @@ function updateTransform(pair, side) {
 function syncAdjustment(pair, side) {
  const card = getCard(pair.id);
  for (const input of card.querySelectorAll(`input[data-side="${side}"][data-key]`)) {
-  input.value = pair[side + 'Adj'][input.dataset.key];
+  input.value = photoAdjustment(pair, side)[input.dataset.key];
  }
  updateTransform(pair, side);
 }
@@ -409,15 +474,204 @@ function setSliderAlignment(card, button) {
 }
 
 function setAfterAlignment(pair, next) {
- const old = pair.afterAdj;
+ const old = photoAdjustment(pair, 'after');
  const x = Math.round(clamp(next.x ?? old.x, -55, 55) * 10) / 10;
  const y = Math.round(clamp(next.y ?? old.y, -55, 55) * 10) / 10;
  const zoom = Math.round(clamp(next.zoom ?? old.zoom, 1, 3) * 100) / 100;
  if (x === old.x && y === old.y && zoom === old.zoom) return;
- pair.afterAdj = {x, y, zoom};
+ Object.assign(old, {x, y, zoom});
  syncAdjustment(pair, 'after');
  saveSoon();
 }
+
+function openPerspective(pair) {
+ if (!isReady(pair) || isSingle(pair) || photoTask || pdfWorking) return;
+ const correction = pair.perspective;
+ perspectiveEditor = {
+  pair, side:'before', editing:null, zoom:1, cursor:[.5,.5], busy:false,
+  points:{before:correction?.before.map(point => [...point]) || [], after:correction?.after.map(point => [...point]) || []}
+ };
+ $('perspectiveDialog').showModal();
+ showPerspectiveSide('before');
+}
+
+function fitPerspectiveImage() {
+ if (!perspectiveEditor) return;
+ const viewport = $('perspectiveViewport');
+ const image = $('perspectivePhoto');
+ if (!image.naturalWidth || !viewport.clientHeight) return;
+ const style = getComputedStyle(viewport);
+ const width = viewport.clientWidth - 2 * parseFloat(style.paddingLeft);
+ const height = viewport.clientHeight - 2 * parseFloat(style.paddingTop);
+ const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+ $('perspectivePicture').style.width = `${image.naturalWidth * scale * perspectiveEditor.zoom}px`;
+}
+
+function showPerspectiveSide(side) {
+ const editor = perspectiveEditor;
+ if (!editor || editor.busy) return;
+ editor.side = side;
+ editor.editing = null;
+ editor.zoom = 1;
+ editor.cursor = [.5,.5];
+ const image = $('perspectivePhoto');
+ image.alt = `${photoNames[side]}の写真`;
+ if (image.getAttribute('src') !== editor.pair[side]) image.src = editor.pair[side];
+ $('perspectiveViewport').scrollTo(0, 0);
+ fitPerspectiveImage();
+ renderPerspectiveEditor();
+}
+
+function renderPerspectiveEditor(message = '') {
+ const editor = perspectiveEditor;
+ const points = editor.points[editor.side];
+ const ready = editor.points.before.length === 4 && editor.points.after.length === 4;
+ for (const tab of $('perspectiveDialog').querySelectorAll('[data-perspective-side]')) {
+  const side = tab.dataset.perspectiveSide;
+  tab.setAttribute('aria-pressed', String(side === editor.side));
+  tab.textContent = `${photoNames[side]} ${editor.points[side].length}/4`;
+  tab.disabled = editor.busy;
+ }
+ $('perspectiveZoom').textContent = editor.zoom > 1 ? '全体を表示' : '2倍に拡大';
+ $('perspectiveZoom').setAttribute('aria-pressed', String(editor.zoom > 1));
+ $('perspectiveZoom').disabled = editor.busy;
+ $('perspectiveUndo').disabled = !points.length || editor.busy;
+ $('perspectiveTarget').disabled = editor.busy;
+ $('perspectiveClear').hidden = !editor.pair.perspective;
+ $('perspectiveClear').disabled = editor.busy;
+ $('perspectiveApply').disabled = !ready || editor.busy;
+ $('perspectiveApply').textContent = editor.busy ? '角度を合わせています…' : '4点で合わせる';
+ $('perspectivePoints').innerHTML = points.map(([x,y], index) =>
+  `<button type="button" class="perspective-point" data-perspective-point="${index}" aria-label="${index + 1}点目を選び直す" aria-pressed="${editor.editing === index}" style="left:${x * 100}%;top:${y * 100}%" ${editor.busy ? 'disabled' : ''}>${index + 1}</button>`).join('');
+ const cursor = $('perspectiveTarget').querySelector('.perspective-cursor');
+ cursor.style.left = `${editor.cursor[0] * 100}%`;
+ cursor.style.top = `${editor.cursor[1] * 100}%`;
+ const label = photoNames[editor.side];
+ if (!message && editor.editing !== null) message = `${label}の${editor.editing + 1}点目の位置を選び直します。`;
+ if (!message && points.length < 4) {
+  message = editor.side === 'after' && editor.points.before.length > points.length ?
+   `作業前の${points.length + 1}番と同じ場所を選んでください。` :
+   `${label}の${points.length + 1}点目を選んでください。`;
+ }
+ if (!message) message = ready ? '番号を押すと、その点を選び直せます。' : 'もう一方の写真で、同じ順番に4点を選んでください。';
+ $('perspectiveStatus').textContent = message;
+}
+
+function selectPerspectivePoint(x, y) {
+ const editor = perspectiveEditor;
+ if (!editor || editor.busy) return;
+ const points = editor.points[editor.side];
+ const index = editor.editing ?? points.length;
+ if (index >= 4) {
+  renderPerspectiveEditor('選び直す場合は、写真の上の番号を押してください。');
+  return;
+ }
+ points[index] = [clamp(x, 0, 1), clamp(y, 0, 1)];
+ editor.editing = null;
+ if (editor.side === 'before' && points.length === 4 && editor.points.after.length < 4) {
+  showPerspectiveSide('after');
+ } else renderPerspectiveEditor();
+}
+
+function closePerspective() {
+ if (!perspectiveEditor) return;
+ perspectiveEditor = null;
+ $('perspectiveDialog').close();
+ $('perspectivePhoto').removeAttribute('src');
+}
+
+for (const button of $('perspectiveDialog').querySelectorAll('[data-perspective-side]')) {
+ button.addEventListener('click', () => showPerspectiveSide(button.dataset.perspectiveSide));
+}
+$('closePerspective').addEventListener('click', closePerspective);
+$('perspectiveDialog').addEventListener('cancel', e => { e.preventDefault(); closePerspective(); });
+$('perspectivePhoto').addEventListener('load', fitPerspectiveImage);
+window.addEventListener('resize', fitPerspectiveImage);
+$('perspectiveZoom').addEventListener('click', () => {
+ const editor = perspectiveEditor;
+ const viewport = $('perspectiveViewport');
+ const image = $('perspectivePhoto');
+ const center = editor.points[editor.side][editor.editing ?? editor.points[editor.side].length - 1] || [.5,.5];
+ editor.zoom = editor.zoom > 1 ? 1 : 2;
+ fitPerspectiveImage();
+ const imageRect = image.getBoundingClientRect();
+ const viewportRect = viewport.getBoundingClientRect();
+ viewport.scrollTo(
+  viewport.scrollLeft + imageRect.left - viewportRect.left + imageRect.width * center[0] - viewport.clientWidth / 2,
+  viewport.scrollTop + imageRect.top - viewportRect.top + imageRect.height * center[1] - viewport.clientHeight / 2
+ );
+ renderPerspectiveEditor();
+});
+$('perspectiveUndo').addEventListener('click', () => {
+ const editor = perspectiveEditor;
+ editor.points[editor.side].pop();
+ editor.editing = null;
+ renderPerspectiveEditor();
+});
+$('perspectivePoints').addEventListener('click', e => {
+ const marker = e.target.closest('[data-perspective-point]');
+ if (!marker || perspectiveEditor.busy) return;
+ const editor = perspectiveEditor;
+ editor.editing = Number(marker.dataset.perspectivePoint);
+ editor.cursor = [...editor.points[editor.side][editor.editing]];
+ renderPerspectiveEditor();
+ if (!e.detail) $('perspectiveTarget').focus({preventScroll:true});
+});
+$('perspectiveTarget').addEventListener('click', e => {
+ if (!perspectiveEditor || perspectiveEditor.busy) return;
+ if (!e.detail) {
+  selectPerspectivePoint(...perspectiveEditor.cursor);
+  return;
+ }
+ const rect = $('perspectivePhoto').getBoundingClientRect();
+ if (rect.width && rect.height) selectPerspectivePoint((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+});
+$('perspectiveTarget').addEventListener('keydown', e => {
+ const move = arrowDirection[e.key];
+ if (!move || e.altKey || e.ctrlKey || e.metaKey || !perspectiveEditor || perspectiveEditor.busy) return;
+ const photo = $('perspectivePhoto');
+ if (!photo.clientWidth || !photo.clientHeight) return;
+ e.preventDefault();
+ const step = e.shiftKey ? 10 : 2;
+ const [x,y] = perspectiveEditor.cursor;
+ perspectiveEditor.cursor = [clamp(x + move[0]*step/photo.clientWidth, 0, 1), clamp(y + move[1]*step/photo.clientHeight, 0, 1)];
+ renderPerspectiveEditor();
+});
+$('perspectiveClear').addEventListener('click', () => {
+ const {pair} = perspectiveEditor;
+ pair.perspective = null;
+ closePerspective();
+ updatePreview(pair);
+ syncAdjustment(pair, 'after');
+ getCard(pair.id).querySelector('[data-perspective]').focus({preventScroll:true});
+ saveSoon();
+});
+$('perspectiveApply').addEventListener('click', async () => {
+ const editor = perspectiveEditor;
+ if (!editor || editor.busy || editor.points.before.length !== 4 || editor.points.after.length !== 4) return;
+ const {pair} = editor;
+ const perspective = {...editor.points, adjust:{...pair.beforeAdj}};
+ editor.busy = true;
+ renderPerspectiveEditor('目印をもとに角度を合わせています…');
+ try {
+  const warped = await makePerspectiveCanvas({...pair,perspective});
+  if (perspectiveEditor !== editor) {
+   warped.width = 0;
+   warped.height = 0;
+   return;
+  }
+  pair.perspective = perspective;
+  closePerspective();
+  updatePreview(pair, {align:true, warped});
+  syncAdjustment(pair, 'after');
+  getCard(pair.id).querySelector('[data-perspective]').focus({preventScroll:true});
+  saveSoon();
+ } catch (error) {
+  if (perspectiveEditor !== editor) return;
+  editor.busy = false;
+  renderPerspectiveEditor(error.message || '角度を補正できませんでした。');
+ }
+});
 
 function addPhotoItem(item) {
  if (state.pairs.length >= 30) {
@@ -470,7 +724,7 @@ $('pairs').addEventListener('pointerdown', e => {
  if (!surface || !e.isPrimary || e.button !== 0) return;
  surface.setPointerCapture?.(e.pointerId);
  if (surface.dataset.aligning === 'true') {
-  const {x, y} = getPair(surface.dataset.slideSurface).afterAdj;
+  const {x, y} = photoAdjustment(getPair(surface.dataset.slideSurface), 'after');
   alignmentDrags.set(surface, {x, y, clientX:e.clientX, clientY:e.clientY});
  } else setSlideFromPointer(e, surface);
 });
@@ -498,7 +752,7 @@ $('pairs').addEventListener('input', e => {
   card.querySelector('[data-panel="comment"] summary').textContent = pair.title || pair.comment ? '作業名・コメントを編集' : '作業名・コメントを追加';
  } else if (input.dataset.adjust) {
   const { side, key } = input.dataset;
-  pair[side + 'Adj'][key] = Number(input.value);
+  photoAdjustment(pair, side)[key] = Number(input.value);
   updateTransform(pair, side);
  } else if (input.dataset.slider) {
   pair.slider = Number(input.value);
@@ -559,7 +813,10 @@ $('pairs').addEventListener('change', async e => {
  updateOutputControls();
  try {
   pair[input.dataset.file] = await photoTask;
-  if (!isSingle(pair)) pair.markers[input.dataset.file] = null;
+  if (!isSingle(pair)) {
+   pair.markers[input.dataset.file] = null;
+   pair.perspective = null;
+  }
   renderItem(pair);
   saveSoon();
  } catch (error) {
@@ -579,7 +836,7 @@ $('pairs').addEventListener('keydown', e => {
  const surface = e.target;
  if (surface.dataset.aligning === 'true') {
   const pair = getPair(surface.dataset.slideSurface);
-  const {x, y} = pair.afterAdj;
+  const {x, y} = photoAdjustment(pair, 'after');
   const pixels = e.shiftKey ? 5 : 1;
   e.preventDefault();
   setAfterAlignment(pair, {x:x + pixels * 100 * movement[0] / surface.clientWidth, y:y + pixels * 100 * movement[1] / surface.clientHeight});
@@ -597,16 +854,20 @@ $('pairs').addEventListener('keydown', e => {
 $('pairs').addEventListener('click', async e => {
  const button = e.target.closest('button');
  if (!button) return;
- const { id, move, remove, resetAdj, exportImage, swap, mode, side, markerTarget, alignMode, alignZoom } = button.dataset;
- const pair = getPair(id || move || remove || resetAdj || exportImage || swap || alignMode);
+ const { id, move, remove, resetAdj, exportImage, swap, mode, side, markerTarget, alignMode, alignZoom, perspective } = button.dataset;
+ const pair = getPair(id || move || remove || resetAdj || exportImage || swap || alignMode || perspective);
  if (!pair) return;
  const card = getCard(pair.id);
+ if (perspective) {
+  openPerspective(pair);
+  return;
+ }
  if (alignMode) {
   setSliderAlignment(card, button);
   return;
  }
  if (alignZoom) {
-  setAfterAlignment(pair, {zoom:pair.afterAdj.zoom + Number(alignZoom) * .02});
+  setAfterAlignment(pair, {zoom:photoAdjustment(pair, 'after').zoom + Number(alignZoom) * .02});
   return;
  }
  if (markerTarget) {
@@ -620,10 +881,14 @@ $('pairs').addEventListener('click', async e => {
   pair.mode = mode;
   card.querySelectorAll('[data-mode]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
   updatePreview(pair);
+  if (pair.perspective) syncAdjustment(pair, 'after');
  } else if (swap) {
   [pair.before, pair.after] = [pair.after, pair.before];
   [pair.beforeAdj, pair.afterAdj] = [pair.afterAdj, pair.beforeAdj];
   [pair.markers.before, pair.markers.after] = [pair.markers.after, pair.markers.before];
+  if (pair.perspective) {
+   pair.perspective = {before:pair.perspective.after, after:pair.perspective.before, adjust:{...pair.beforeAdj}};
+  }
   renderItem(pair);
   getCard(pair.id).querySelector('[data-swap]').focus({preventScroll:true});
  } else if (remove) {
@@ -644,11 +909,13 @@ $('pairs').addEventListener('click', async e => {
   renderPairs();
   getCard(pair.id).querySelector('[data-pair-heading]').focus();
  } else if (resetAdj) {
-  pair[side + 'Adj'] = emptyAdj();
+  const restored = side === 'after' && sliderPerspective(pair) ? pair.beforeAdj : emptyAdj();
+  Object.assign(photoAdjustment(pair, side), restored);
   syncAdjustment(pair, side);
  } else if (exportImage) {
   if (!isReady(pair) || isSingle(pair)) return;
-  const comparison = {...pair, beforeAdj:{...pair.beforeAdj}, afterAdj:{...pair.afterAdj}};
+  const comparison = {...pair, beforeAdj:{...pair.beforeAdj}, afterAdj:{...pair.afterAdj},
+   perspective:pair.perspective ? {...pair.perspective, adjust:{...pair.perspective.adjust}} : null};
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
   button.textContent = '画像を作成中…';
@@ -726,9 +993,11 @@ function loadImage(data){return new Promise((resolve,reject)=>{if(!data){reject(
 function roundedRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
 function coverPhotoRect(image, frameWidth, frameHeight, adjustment) {
  const zoom = clamp(adjustment.zoom ?? 1, 1, 3);
- const scale = Math.max(frameWidth / image.naturalWidth, frameHeight / image.naturalHeight) * zoom;
- const width = image.naturalWidth * scale;
- const height = image.naturalHeight * scale;
+ const iw = image.naturalWidth || image.width;
+ const ih = image.naturalHeight || image.height;
+ const scale = Math.max(frameWidth / iw, frameHeight / ih) * zoom;
+ const width = iw * scale;
+ const height = ih * scale;
  return {
   x:(frameWidth - width) / 2 + frameWidth * clamp(adjustment.x, -55, 55) / 100,
   y:(frameHeight - height) / 2 + frameHeight * clamp(adjustment.y, -55, 55) / 100,
@@ -749,13 +1018,69 @@ function blobDownloadUrl(blob){return URL.createObjectURL(blob)}
 function downloadBlob(blob,name){const url=blobDownloadUrl(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60_000)}
 function safeName(value){return String(value||'ビフォアフ').replace(/[\\/:*?"<>|\r\n]/g,'_').slice(0,55)}
 function normalizeCanvasImage(ctx,img,x,y,w,h,adj){ctx.save();roundedRect(ctx,x,y,w,h,12);ctx.clip();ctx.fillStyle='#eaf0f9';ctx.fillRect(x,y,w,h);drawImageCrop(ctx,img,x,y,w,h,adj);ctx.restore()}
-async function comparisonCanvas(pair){const c=document.createElement('canvas');c.width=COMPARISON_IMAGE.width;c.height=pair.mode==='tb'?1750:COMPARISON_IMAGE.height;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);const b=await loadImage(pair.before),a=await loadImage(pair.after);const {margin:m,top}=COMPARISON_IMAGE,gap=16,areaY=top,areaH=c.height-top-m;
- x.fillStyle='#1e3153';x.font='700 29px sans-serif';x.fillText(pair.title||'BEFORE / AFTER',m,36);
- const paint=(img,adj,x0,y0,w,h,labelText)=>{normalizeCanvasImage(x,img,x0,y0,w,h,adj);if(pair.labels){x.fillStyle='#1e3153c9';x.fillRect(x0+12,y0+12,165,40);x.fillStyle='white';x.font='700 24px sans-serif';x.fillText(labelText,x0+22,y0+40)}};
- if(pair.mode==='lr'){const w=(c.width-m*2-gap)/2;paint(b,pair.beforeAdj,m,areaY,w,areaH,'BEFORE');paint(a,pair.afterAdj,m+w+gap,areaY,w,areaH,'AFTER')}
- else if(pair.mode==='tb'){const h=(areaH-gap)/2;paint(b,pair.beforeAdj,m,areaY,c.width-m*2,h,'BEFORE');paint(a,pair.afterAdj,m,areaY+h+gap,c.width-m*2,h,'AFTER')}
- else{const w=c.width-m*2,h=areaH;normalizeCanvasImage(x,b,m,areaY,w,h,pair.beforeAdj);x.save();x.beginPath();x.rect(m+w*pair.slider/100,areaY,w*(100-pair.slider)/100,h);x.clip();drawImageCrop(x,a,m,areaY,w,h,pair.afterAdj);x.restore();x.fillStyle='white';x.fillRect(m+w*pair.slider/100-2,areaY,4,h);if(pair.labels){x.fillStyle='#1e3153c9';x.fillRect(m+12,areaY+12,165,40);x.fillRect(m+w-177,areaY+12,165,40);x.fillStyle='white';x.font='700 24px sans-serif';x.fillText('BEFORE',m+22,areaY+40);x.fillText('AFTER',m+w-164,areaY+40)}}
- return c}
+async function comparisonCanvas(pair) {
+ const [before, after] = await Promise.all([loadImage(pair.before), loadImage(pair.after)]);
+ const corrected = sliderPerspective(pair) ? await makePerspectiveCanvas(pair, {reference:before, source:after, longEdge:2400}) : null;
+ const canvas = document.createElement('canvas');
+ canvas.width = COMPARISON_IMAGE.width;
+ canvas.height = pair.mode === 'tb' ? 1750 : COMPARISON_IMAGE.height;
+ const ctx = canvas.getContext('2d');
+ const {margin, top} = COMPARISON_IMAGE;
+ const width = canvas.width - 2 * margin;
+ const height = canvas.height - top - margin;
+ const gap = 16;
+ ctx.fillStyle = '#fff';
+ ctx.fillRect(0, 0, canvas.width, canvas.height);
+ ctx.fillStyle = '#1e3153';
+ ctx.font = '700 29px sans-serif';
+ ctx.fillText(pair.title || 'BEFORE / AFTER', margin, 36);
+
+ function label(text, x, y, inset = 10) {
+  if (!pair.labels) return;
+  ctx.fillStyle = '#1e3153c9';
+  ctx.fillRect(x, y, 165, 40);
+  ctx.fillStyle = '#fff';
+  ctx.font = '700 24px sans-serif';
+  ctx.fillText(text, x + inset, y + 28);
+ }
+
+ if (pair.mode === 'slider') {
+  const divider = width * pair.slider / 100;
+  normalizeCanvasImage(ctx, before, margin, top, width, height, pair.beforeAdj);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(margin + divider, top, width - divider, height);
+  ctx.clip();
+  if (corrected) {
+   ctx.fillStyle = '#f0f0f0';
+   ctx.fillRect(margin + divider, top, width - divider, height);
+  }
+  try {
+   drawImageCrop(ctx, corrected || after, margin, top, width, height, photoAdjustment(pair, 'after'));
+  } finally {
+   ctx.restore();
+   if (corrected) {
+    corrected.width = 0;
+    corrected.height = 0;
+   }
+  }
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(margin + divider - 2, top, 4, height);
+  label('BEFORE', margin + 12, top + 12);
+  label('AFTER', margin + width - 177, top + 12, 13);
+ } else {
+  const horizontal = pair.mode === 'lr';
+  const photoWidth = horizontal ? (width - gap) / 2 : width;
+  const photoHeight = horizontal ? height : (height - gap) / 2;
+  const afterX = horizontal ? margin + photoWidth + gap : margin;
+  const afterY = horizontal ? top : top + photoHeight + gap;
+  normalizeCanvasImage(ctx, before, margin, top, photoWidth, photoHeight, pair.beforeAdj);
+  normalizeCanvasImage(ctx, after, afterX, afterY, photoWidth, photoHeight, pair.afterAdj);
+  label('BEFORE', margin + 12, top + 12);
+  label('AFTER', afterX + 12, afterY + 12);
+ }
+ return canvas;
+}
 async function buildPdf(pages, { beforePage, pageReady, withPreview = false, isCurrent = () => true }) {
  beforePage(0);
  const {createReportPdf, photoByteLimit, PDF_ATTACHMENT_LIMIT, PdfSizeLimitError} = await import('./report-pdf.js?v=42');

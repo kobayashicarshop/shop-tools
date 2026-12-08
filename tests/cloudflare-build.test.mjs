@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import fontkit from '../before-after-tsukurukun/vendor/fontkit-1.1.1.min.js';
+import { fitPerspective } from '../before-after-tsukurukun/perspective.js';
 import { photoByteLimit } from '../before-after-tsukurukun/report-pdf.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -16,7 +17,7 @@ const publicFiles = [
   'estimate/index.html', 'estimate/style.css', 'estimate/app.js',
   'merchant-calculator/index.html', 'merchant-calculator/style.css',
   'merchant-calculator/app.js', 'merchant-calculator/manifest.webmanifest',
-  'before-after-tsukurukun/index.html', 'before-after-tsukurukun/style.css', 'before-after-tsukurukun/report-pdf.js',
+  'before-after-tsukurukun/index.html', 'before-after-tsukurukun/style.css', 'before-after-tsukurukun/report-pdf.js', 'before-after-tsukurukun/perspective.js',
   'before-after-tsukurukun/vendor/pdf-lib-1.17.1.min.js', 'before-after-tsukurukun/vendor/fontkit-1.1.1.min.js',
   'before-after-tsukurukun/vendor/mplus-1p-regular.woff', 'before-after-tsukurukun/vendor/licenses.txt', 'settings/index.html',
   'checklist/index.html', 'checklist/app.js', 'checklist/reorder.js', 'checklist/store.js', 'checklist/photos.js', 'checklist/links.js', 'checklist/pdf.js', 'checklist/style.css',
@@ -41,6 +42,20 @@ test('PDF photo budget keeps small images and counts repeated photos only once',
   const pages = [{kind:'pair', before:small, after:large}, {kind:'pair', before:large, after:larger}];
   assert.equal(photoByteLimit(pages, 1903), Infinity);
   assert.equal(photoByteLimit(pages, 1101), 500);
+});
+
+test('Four corresponding landmarks recover perspective and reject invalid points', () => {
+  const before = [[.2, .1], [.8, .1], [.8, .8], [.2, .8]];
+  const project = ([x, y]) => [(x + .08) / (1 + .25 * y), (y + .05) / (1 + .25 * y)];
+  const after = before.map(project);
+  const { coefficients: [a, b, c, d, e, f, g, h] } = fitPerspective(before, after);
+  // Check an interior point that was not used to fit the correction.
+  const [x, y] = [.36, .55];
+  const [u, v] = project([x, y]);
+  assert(Math.abs((a*x + b*y + c) / (1 + g*x + h*y) - u) < 1e-8);
+  assert(Math.abs((d*x + e*y + f) / (1 + g*x + h*y) - v) < 1e-8);
+  assert.throws(() => fitPerspective(before, [after[1], after[0], after[2], after[3]]), /同じ4か所/);
+  assert.throws(() => fitPerspective(before, [[.1, .1], [.2, .2], [.3, .3], [.4, .4]]), /同じ4か所/);
 });
 
 test('Pages artifact preserves application bytes, includes all paths, and excludes private/repository files', () => {
