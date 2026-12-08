@@ -114,6 +114,29 @@ async function assertPreviewActions(page) {
   await page.locator('[data-panel="comparison"] summary').click();
   await page.locator('[data-mode="slider"]').click();
   assert.equal(await page.locator('[data-mode="slider"]').getAttribute('aria-pressed'),'true');
+  const comparisonPosition=page.locator('[data-slider]');
+  await comparisonPosition.press('ArrowRight');
+  const dividerPosition=await comparisonPosition.inputValue();
+  await page.getByRole('button',{name:'重ねて位置合わせ'}).click();
+  const sliderSurface=page.locator('[data-slide-surface]');
+  assert.equal(await sliderSurface.getAttribute('data-aligning'),'true');
+  assert.equal(await page.locator('.slider-layer.after').evaluate(el=>getComputedStyle(el).opacity),'0.5');
+  await sliderSurface.scrollIntoViewIfNeeded();
+  const photoBounds=await sliderSurface.boundingBox();
+  const startX=photoBounds.x+photoBounds.width*.5, startY=photoBounds.y+photoBounds.height*.5;
+  await page.mouse.move(startX,startY);
+  await page.mouse.down();
+  await page.mouse.move(startX+photoBounds.width*.15,startY+photoBounds.height*.1);
+  await page.mouse.up();
+  assert.equal(await comparisonPosition.inputValue(),dividerPosition);
+  assert.equal(await page.getByRole('slider',{name:'作業前の左右'}).inputValue(),'0');
+  assert(Math.abs(Number(await page.getByRole('slider',{name:'作業後の左右'}).inputValue())-15)<.6);
+  assert(Math.abs(Number(await page.getByRole('slider',{name:'作業後の上下'}).inputValue())-10)<.6);
+  await page.getByRole('button',{name:'作業後を拡大'}).click();
+  assert.equal(await page.locator('[data-alignment-zoom]').innerText(),'102%');
+  await page.getByRole('button',{name:'比較に戻る'}).click();
+  assert.equal(await sliderSurface.getAttribute('data-aligning'),'false');
+  assert.equal(await comparisonPosition.inputValue(),dividerPosition);
   await page.locator('label.tool-toggle').click();
   assert.equal(await page.locator('[data-labels]').isChecked(),false);
   await page.locator('[data-panel="pdf"] summary').click();
@@ -157,6 +180,7 @@ async function assertPreviewActions(page) {
   assert.equal(photoPdf.subarray(0,8).toString(),'%PDF-1.7');
   assert(photoPdf.includes(Buffer.from('/Count 1')));
   assert(photoPdf.includes(Buffer.from('/FontFile2')) && photoPdf.includes(Buffer.from('/ToUnicode')), 'PDF embeds a Japanese text font');
+  assert(photoPdf.length <= 4_000_000, 'The downloadable PDF fits the attachment limit');
   await page.locator('#toast.show[data-tone="success"]').waitFor();
 
   await page.locator('nav.tool-nav a[data-tool-link="home"]').click();

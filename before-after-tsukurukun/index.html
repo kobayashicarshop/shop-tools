@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../shared/tool-ui.css?v=26">
 <link rel="stylesheet" href="../shared/shell.css?v=25" data-tool-style>
-<link rel="stylesheet" href="./style.css?v=41">
+<link rel="stylesheet" href="./style.css?v=42">
 </head>
 <body class="tool-page photo-page">
 <main id="photoEditor" class="app tool-width" inert>
@@ -58,6 +58,10 @@ const isReady=p=>isSingle(p)?!!p.photo:!!(p.before&&p.after);
 let db=null,saveTimer=0,photoTask=null,pdfWorking=false,pdfPreview=null;
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const validModes=new Set(['lr','tb','slider']);
+const COMPARISON_IMAGE = {width:1400, height:980, margin:38, top:60};
+const SLIDER_FRAME = {width:COMPARISON_IMAGE.width - 2 * COMPARISON_IMAGE.margin, height:COMPARISON_IMAGE.height - COMPARISON_IMAGE.top - COMPARISON_IMAGE.margin};
+const arrowDirection = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]};
+const alignmentDrags = new WeakMap();
 const pdfLayouts=new Map([['auto','写真の向きで自動'],['tb','上下に並べる'],['lr','左右に並べる']]);
 const markerKinds=new Map([['','なし'],['circle','丸'],['arrow','矢印']]);
 const escape=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -140,21 +144,22 @@ function photoSlot(pair, side) {
  const english = side === 'photo' ? '' : side.toUpperCase();
  return `<label class="file-label photo-slot" data-photo="${side}">
   <span class="photo-slot-title">${label}${english ? `<small>${english}</small>` : ''}</span>
-  <span class="photo-slot-area">${src ? `<img class="photo" alt="" src="${escape(src)}">` : '<span class="photo-plus" aria-hidden="true">＋</span>'}</span>
+  <span class="photo-slot-area">${src ? `<img class="photo" alt="" loading="lazy" decoding="async" src="${escape(src)}">` : '<span class="photo-plus" aria-hidden="true">＋</span>'}</span>
   <span class="photo-slot-action">${src ? '写真を変更' : '写真を選ぶ'}</span>
   <input data-file="${side}" data-id="${escape(pair.id)}" type="file" accept="image/*,.heic,.heif" aria-label="${label}を${src ? '変更' : '選ぶ'}">
  </label>`;
 }
 
-function previewPhoto(pair, side) {
- return `<img class="preview-photo" draggable="false" alt="${photoNames[side]}" src="${escape(pair[side])}" style="transform:${transform(pair[side + 'Adj'])}">`;
+function previewPhoto(pair, side, slider = false) {
+ const sizing = slider ? '' : `style="transform:${transform(pair[side + 'Adj'])}"`;
+ return `<img class="preview-photo${slider ? ' slider-photo' : ''}" draggable="false" alt="${photoNames[side]}" src="${escape(pair[side])}" ${sizing}>`;
 }
 
 function comparisonLabel(text, right = false) {
  return `<span class="label${right ? ' slider-label-right' : ''}">${text}</span>`;
 }
 
-function preview(pair) {
+function preview(pair, aligning = false) {
  if (isSingle(pair)) {
   return `<div class="compare single"><div class="pane" data-preview-photo="photo">${previewPhoto(pair, 'photo')}</div></div>`;
  }
@@ -162,15 +167,27 @@ function preview(pair) {
  const afterLabel = pair.labels ? comparisonLabel('AFTER', pair.mode === 'slider') : '';
  if (pair.mode === 'slider') {
   const id = escape(pair.id);
-  return `<div class="compare slider">
-   <div class="slider-surface" data-slide-surface="${id}">
-    <div class="slider-layer" data-preview-photo="before">${previewPhoto(pair, 'before')}${beforeLabel}</div>
-    <div class="slider-layer after" data-preview-photo="after" style="clip-path:inset(0 0 0 ${pair.slider}%)">${previewPhoto(pair, 'after')}${afterLabel}</div>
-    <div class="divider-line" style="left:${pair.slider}%"></div>
-    <div class="handle" style="left:${pair.slider}%" aria-hidden="true">↔</div>
+  return `<div class="slider-toolbar">
+   <button type="button" class="btn soft" data-align-mode="${id}" aria-controls="alignment-${id}" aria-expanded="${aligning}">${aligning ? '比較に戻る' : '重ねて位置合わせ'}</button>
+   <p class="hint" data-align-hint id="alignment-hint-${id}" ${aligning ? '' : 'hidden'}>作業後の写真を動かして、作業前と輪郭を重ねます。</p>
+  </div>
+  <div class="compare slider" style="aspect-ratio:${SLIDER_FRAME.width} / ${SLIDER_FRAME.height}">
+   <div class="slider-surface" data-slide-surface="${id}" data-aligning="${aligning}" tabindex="${aligning ? 0 : -1}" role="group" aria-label="作業後の写真を移動" aria-describedby="alignment-hint-${id}" style="--compare-position:${pair.slider}%">
+    <div class="slider-layer" data-preview-photo="before">${previewPhoto(pair, 'before', true)}${beforeLabel}</div>
+    <div class="slider-layer after" data-preview-photo="after">${previewPhoto(pair, 'after', true)}${afterLabel}</div>
+    <div class="divider-line"></div>
+    <div class="handle" aria-hidden="true">↔</div>
    </div>
   </div>
-  <div class="slider-row"><label>比較位置 <input data-slider="${id}" type="range" min="0" max="100" value="${pair.slider}"> <span data-slider-value>${pair.slider}%</span></label></div>`;
+  <div class="slider-row" ${aligning ? 'hidden' : ''}><label>比較位置 <input data-slider="${id}" type="range" min="0" max="100" value="${pair.slider}"> <span data-slider-value>${pair.slider}%</span></label></div>
+  <div class="alignment-controls" id="alignment-${id}" ${aligning ? '' : 'hidden'}>
+   <div class="alignment-zoom" role="group" aria-label="作業後の拡大率">
+    <button type="button" class="btn soft" data-align-zoom="-1" data-id="${id}" aria-label="作業後を縮小" ${pair.afterAdj.zoom <= 1 ? 'disabled' : ''}>−</button>
+    <output data-alignment-zoom>${Math.round(pair.afterAdj.zoom * 100)}%</output>
+    <button type="button" class="btn soft" data-align-zoom="1" data-id="${id}" aria-label="作業後を拡大" ${pair.afterAdj.zoom >= 3 ? 'disabled' : ''}>＋</button>
+   </div>
+   <button type="button" class="btn soft" data-reset-adj="${id}" data-side="after" aria-label="作業後の位置を戻す">位置を戻す</button>
+  </div>`;
  }
  return `<div class="compare ${pair.mode}">
   <div class="pane" data-preview-photo="before">${previewPhoto(pair, 'before')}${beforeLabel}</div>
@@ -181,7 +198,7 @@ function preview(pair) {
 function adjustHtml(pair, side) {
  const id = escape(pair.id);
  const adj = pair[side + 'Adj'];
- const sliders = [['zoom', '拡大', 1, 3, .01], ['x', '左右', -55, 55, 1], ['y', '上下', -55, 55, 1]];
+ const sliders = [['zoom', '拡大', 1, 3, .01], ['x', '左右', -55, 55, .1], ['y', '上下', -55, 55, .1]];
  return `<div class="adjust"><b>${photoNames[side]}</b>
   ${sliders.map(([key, text, min, max, step]) => `<label>${text}<input aria-label="${photoNames[side]}の${text}" data-adjust="${id}" data-side="${side}" data-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${adj[key]}"></label>`).join('')}
   <button class="btn soft full" data-reset-adj="${id}" data-side="${side}">位置を戻す</button>
@@ -337,20 +354,69 @@ function renderItem(pair) {
 
 function updatePreview(pair) {
  const frame = getCard(pair.id).querySelector('.preview-frame');
- if (frame?.closest('details').open) frame.innerHTML = preview(pair);
+ if (!frame?.closest('details').open) return;
+ const aligning = frame.querySelector('[data-aligning]')?.dataset.aligning === 'true';
+ frame.innerHTML = preview(pair, aligning);
+ if (pair.mode === 'slider') for (const side of ['before', 'after']) updateTransform(pair, side);
 }
 
 function positionSlider(pair) {
  const card = getCard(pair.id);
- card.querySelector('.slider-layer.after').style.clipPath = `inset(0 0 0 ${pair.slider}%)`;
- card.querySelector('.divider-line').style.left = pair.slider + '%';
- card.querySelector('.handle').style.left = pair.slider + '%';
+ card.querySelector('.slider-surface').style.setProperty('--compare-position', pair.slider + '%');
  card.querySelector('[data-slider-value]').textContent = pair.slider + '%';
 }
 
 function updateTransform(pair, side) {
- const image = getCard(pair.id).querySelector(`[data-preview-photo="${side}"] img`);
- if (image) image.style.transform = transform(pair[side + 'Adj']);
+ const card = getCard(pair.id);
+ const adjustment = pair[side + 'Adj'];
+ const image = card.querySelector(`[data-preview-photo="${side}"] img`);
+ if (image?.classList.contains('slider-photo')) {
+  if (image.naturalWidth && image.naturalHeight) {
+   const rect = coverPhotoRect(image, SLIDER_FRAME.width, SLIDER_FRAME.height, adjustment);
+   image.style.width = `${rect.width / SLIDER_FRAME.width * 100}%`;
+   image.style.height = `${rect.height / SLIDER_FRAME.height * 100}%`;
+   image.style.left = `${rect.x / SLIDER_FRAME.width * 100}%`;
+   image.style.top = `${rect.y / SLIDER_FRAME.height * 100}%`;
+  }
+ } else if (image) image.style.transform = transform(adjustment);
+ const zoom = side === 'after' && card.querySelector('[data-alignment-zoom]');
+ if (zoom) {
+  zoom.textContent = `${Math.round(adjustment.zoom * 100)}%`;
+  card.querySelector('[data-align-zoom="-1"]').disabled = adjustment.zoom <= 1;
+  card.querySelector('[data-align-zoom="1"]').disabled = adjustment.zoom >= 3;
+ }
+}
+
+function syncAdjustment(pair, side) {
+ const card = getCard(pair.id);
+ for (const input of card.querySelectorAll(`input[data-side="${side}"][data-key]`)) {
+  input.value = pair[side + 'Adj'][input.dataset.key];
+ }
+ updateTransform(pair, side);
+}
+
+function setSliderAlignment(card, button) {
+ const surface = card.querySelector('[data-slide-surface]');
+ const active = surface.dataset.aligning !== 'true';
+ alignmentDrags.delete(surface);
+ surface.dataset.aligning = String(active);
+ surface.tabIndex = active ? 0 : -1;
+ button.setAttribute('aria-expanded', String(active));
+ button.textContent = active ? '比較に戻る' : '重ねて位置合わせ';
+ card.querySelector('[data-align-hint]').hidden = !active;
+ card.querySelector('.alignment-controls').hidden = !active;
+ card.querySelector('.slider-row').hidden = active;
+}
+
+function setAfterAlignment(pair, next) {
+ const old = pair.afterAdj;
+ const x = Math.round(clamp(next.x ?? old.x, -55, 55) * 10) / 10;
+ const y = Math.round(clamp(next.y ?? old.y, -55, 55) * 10) / 10;
+ const zoom = Math.round(clamp(next.zoom ?? old.zoom, 1, 3) * 100) / 100;
+ if (x === old.x && y === old.y && zoom === old.zoom) return;
+ pair.afterAdj = {x, y, zoom};
+ syncAdjustment(pair, 'after');
+ saveSoon();
 }
 
 function addPhotoItem(item) {
@@ -391,16 +457,35 @@ $('pairs').addEventListener('toggle', e => {
  else panel.querySelector('.preview-frame').replaceChildren();
 }, true);
 
+$('pairs').addEventListener('load', e => {
+ if (!e.target.classList.contains('slider-photo')) return;
+ const surface = e.target.closest('[data-slide-surface]');
+ const side = e.target.closest('[data-preview-photo]').dataset.previewPhoto;
+ const pair = getPair(surface.dataset.slideSurface);
+ if (pair) updateTransform(pair, side);
+}, true);
+
 $('pairs').addEventListener('pointerdown', e => {
  const surface = e.target.closest('[data-slide-surface]');
- if (!surface || e.button !== 0) return;
+ if (!surface || !e.isPrimary || e.button !== 0) return;
  surface.setPointerCapture?.(e.pointerId);
- setSlideFromPointer(e, surface);
+ if (surface.dataset.aligning === 'true') {
+  const {x, y} = getPair(surface.dataset.slideSurface).afterAdj;
+  alignmentDrags.set(surface, {x, y, clientX:e.clientX, clientY:e.clientY});
+ } else setSlideFromPointer(e, surface);
 });
 $('pairs').addEventListener('pointermove', e => {
  const surface = e.target.closest('[data-slide-surface]');
- if (surface?.hasPointerCapture(e.pointerId)) setSlideFromPointer(e, surface);
+ if (!surface?.hasPointerCapture(e.pointerId)) return;
+ const start = alignmentDrags.get(surface);
+ if (start && surface.dataset.aligning === 'true' && surface.clientWidth && surface.clientHeight) {
+  setAfterAlignment(getPair(surface.dataset.slideSurface), {
+   x:start.x + (e.clientX - start.clientX) / surface.clientWidth * 100,
+   y:start.y + (e.clientY - start.clientY) / surface.clientHeight * 100
+  });
+ } else if (surface.dataset.aligning === 'false') setSlideFromPointer(e, surface);
 });
+$('pairs').addEventListener('lostpointercapture', e => alignmentDrags.delete(e.target));
 
 $('pairs').addEventListener('input', e => {
  const input = e.target;
@@ -489,23 +574,41 @@ $('pairs').addEventListener('change', async e => {
 });
 
 $('pairs').addEventListener('keydown', e => {
+ const movement = arrowDirection[e.key];
+ if (!movement || e.altKey || e.metaKey || e.ctrlKey) return;
+ const surface = e.target;
+ if (surface.dataset.aligning === 'true') {
+  const pair = getPair(surface.dataset.slideSurface);
+  const {x, y} = pair.afterAdj;
+  const pixels = e.shiftKey ? 5 : 1;
+  e.preventDefault();
+  setAfterAlignment(pair, {x:x + pixels * 100 * movement[0] / surface.clientWidth, y:y + pixels * 100 * movement[1] / surface.clientHeight});
+  return;
+ }
  const side = e.target.dataset.markerTarget;
- const movement = {ArrowLeft:[-.02,0], ArrowRight:[.02,0], ArrowUp:[0,-.02], ArrowDown:[0,.02]}[e.key];
- if (!side || !movement) return;
+ if (!side) return;
  const pair = getPair(e.target.dataset.id);
  const marker = pair?.markers[side];
  if (!marker) return;
  e.preventDefault();
- moveMarker(pair, side, marker.x + movement[0], marker.y + movement[1]);
+ moveMarker(pair, side, marker.x + movement[0] * .02, marker.y + movement[1] * .02);
 });
 
 $('pairs').addEventListener('click', async e => {
  const button = e.target.closest('button');
  if (!button) return;
- const { id, move, remove, resetAdj, exportImage, swap, mode, side, markerTarget } = button.dataset;
- const pair = getPair(id || move || remove || resetAdj || exportImage || swap);
+ const { id, move, remove, resetAdj, exportImage, swap, mode, side, markerTarget, alignMode, alignZoom } = button.dataset;
+ const pair = getPair(id || move || remove || resetAdj || exportImage || swap || alignMode);
  if (!pair) return;
  const card = getCard(pair.id);
+ if (alignMode) {
+  setSliderAlignment(card, button);
+  return;
+ }
+ if (alignZoom) {
+  setAfterAlignment(pair, {zoom:pair.afterAdj.zoom + Number(alignZoom) * .02});
+  return;
+ }
  if (markerTarget) {
   const bounds = button.querySelector('img').getBoundingClientRect();
   if (e.detail && bounds.width && bounds.height) {
@@ -542,10 +645,7 @@ $('pairs').addEventListener('click', async e => {
   getCard(pair.id).querySelector('[data-pair-heading]').focus();
  } else if (resetAdj) {
   pair[side + 'Adj'] = emptyAdj();
-  for (const input of card.querySelectorAll(`input[data-side="${side}"][data-key]`)) {
-   input.value = pair[side + 'Adj'][input.dataset.key];
-  }
-  updateTransform(pair, side);
+  syncAdjustment(pair, side);
  } else if (exportImage) {
   if (!isReady(pair) || isSingle(pair)) return;
   const comparison = {...pair, beforeAdj:{...pair.beforeAdj}, afterAdj:{...pair.afterAdj}};
@@ -602,16 +702,54 @@ $('newDocument').addEventListener('click', () => {
  toast('新しく作成しました');
 });
 
-function imageToJpeg(file){return new Promise((resolve,reject)=>{if(!file.type.startsWith('image/')&&!/\.hei[cf]$/i.test(file.name)){reject(Error('画像ファイルではありません'));return}const url=URL.createObjectURL(file),img=new Image;img.onload=()=>{try{const limit=2100,factor=Math.min(1,limit/Math.max(img.naturalWidth,img.naturalHeight));const w=Math.max(1,Math.round(img.naturalWidth*factor)),h=Math.max(1,Math.round(img.naturalHeight*factor));const can=document.createElement('canvas');can.width=w;can.height=h;const ctx=can.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);const result=can.toDataURL('image/jpeg',.86);resolve(result)}catch(err){reject(err)}finally{URL.revokeObjectURL(url)}};img.onerror=()=>{URL.revokeObjectURL(url);reject(Error('画像の読み込みに失敗'))};img.src=url})}
+async function imageToJpeg(file) {
+ if (!file.type.startsWith('image/') && !/\.hei[cf]$/i.test(file.name)) throw Error('画像ファイルではありません');
+ const url = URL.createObjectURL(file);
+ const canvas = document.createElement('canvas');
+ try {
+  const image = await loadImage(url);
+  const scale = Math.min(1, 3200 / Math.max(image.naturalWidth, image.naturalHeight));
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const ctx = canvas.getContext('2d', {alpha:false});
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', .94);
+ } finally {
+  URL.revokeObjectURL(url);
+  canvas.width = 0;
+  canvas.height = 0;
+ }
+}
 function loadImage(data){return new Promise((resolve,reject)=>{if(!data){reject(Error('写真がありません'));return}const img=new Image;img.onload=()=>resolve(img);img.onerror=()=>reject(Error('写真の読み込みに失敗'));img.src=data})}
 function roundedRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
-function drawImageCrop(ctx,img,x,y,w,h,adj){ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();const z=clamp(adj.zoom??1,1,3),cover=Math.max(w/img.width,h/img.height)*z,iw=img.width*cover,ih=img.height*cover;const dx=x+(w-iw)/2+w*clamp(adj.x,-55,55)/100,dy=y+(h-ih)/2+h*clamp(adj.y,-55,55)/100;ctx.drawImage(img,dx,dy,iw,ih);ctx.restore()}
+function coverPhotoRect(image, frameWidth, frameHeight, adjustment) {
+ const zoom = clamp(adjustment.zoom ?? 1, 1, 3);
+ const scale = Math.max(frameWidth / image.naturalWidth, frameHeight / image.naturalHeight) * zoom;
+ const width = image.naturalWidth * scale;
+ const height = image.naturalHeight * scale;
+ return {
+  x:(frameWidth - width) / 2 + frameWidth * clamp(adjustment.x, -55, 55) / 100,
+  y:(frameHeight - height) / 2 + frameHeight * clamp(adjustment.y, -55, 55) / 100,
+  width, height
+ };
+}
+function drawImageCrop(ctx, image, x, y, width, height, adjustment) {
+ const rect = coverPhotoRect(image, width, height, adjustment);
+ ctx.save();
+ ctx.beginPath();
+ ctx.rect(x, y, width, height);
+ ctx.clip();
+ ctx.drawImage(image, x + rect.x, y + rect.y, rect.width, rect.height);
+ ctx.restore();
+}
 function canvasToBlob(canvas,type,quality){return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('画像変換に失敗')),type,quality))}
 function blobDownloadUrl(blob){return URL.createObjectURL(blob)}
 function downloadBlob(blob,name){const url=blobDownloadUrl(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60_000)}
 function safeName(value){return String(value||'ビフォアフ').replace(/[\\/:*?"<>|\r\n]/g,'_').slice(0,55)}
 function normalizeCanvasImage(ctx,img,x,y,w,h,adj){ctx.save();roundedRect(ctx,x,y,w,h,12);ctx.clip();ctx.fillStyle='#eaf0f9';ctx.fillRect(x,y,w,h);drawImageCrop(ctx,img,x,y,w,h,adj);ctx.restore()}
-async function comparisonCanvas(pair){const c=document.createElement('canvas');c.width=1400;c.height=pair.mode==='tb'?1750:980;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);const b=await loadImage(pair.before),a=await loadImage(pair.after);const m=38,top=60,gap=16,areaY=top,areaH=c.height-top-38;
+async function comparisonCanvas(pair){const c=document.createElement('canvas');c.width=COMPARISON_IMAGE.width;c.height=pair.mode==='tb'?1750:COMPARISON_IMAGE.height;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);const b=await loadImage(pair.before),a=await loadImage(pair.after);const {margin:m,top}=COMPARISON_IMAGE,gap=16,areaY=top,areaH=c.height-top-m;
  x.fillStyle='#1e3153';x.font='700 29px sans-serif';x.fillText(pair.title||'BEFORE / AFTER',m,36);
  const paint=(img,adj,x0,y0,w,h,labelText)=>{normalizeCanvasImage(x,img,x0,y0,w,h,adj);if(pair.labels){x.fillStyle='#1e3153c9';x.fillRect(x0+12,y0+12,165,40);x.fillStyle='white';x.font='700 24px sans-serif';x.fillText(labelText,x0+22,y0+40)}};
  if(pair.mode==='lr'){const w=(c.width-m*2-gap)/2;paint(b,pair.beforeAdj,m,areaY,w,areaH,'BEFORE');paint(a,pair.afterAdj,m+w+gap,areaY,w,areaH,'AFTER')}
@@ -620,27 +758,44 @@ async function comparisonCanvas(pair){const c=document.createElement('canvas');c
  return c}
 async function buildPdf(pages, { beforePage, pageReady, withPreview = false, isCurrent = () => true }) {
  beforePage(0);
- const {createReportPdf} = await import('./report-pdf.js?v=41');
+ const {createReportPdf, photoByteLimit, PDF_ATTACHMENT_LIMIT, PdfSizeLimitError} = await import('./report-pdf.js?v=42');
  if (!isCurrent()) return null;
- const report = await createReportPdf({...state}, loadImage);
- for (const [index, pair] of pages.entries()) {
-  if (index) beforePage(index);
-  await new Promise(resolve => requestAnimationFrame(resolve));
-  if (!isCurrent()) return null;
-  const canvas = await report.addPage(pair, index, pages.length, withPreview);
-  try {
+ let budget = PDF_ATTACHMENT_LIMIT;
+ // Leave room for the font, text and PDF structure when the photos alone exceed the limit.
+ if (Number.isFinite(photoByteLimit(pages, budget))) budget -= 85_000;
+ const metadata = {...state};
+ for (let attempt = 0; attempt < 4 && budget > 0; attempt++) {
+  const maxPhotoBytes = photoByteLimit(pages, budget);
+  const reducing = Number.isFinite(maxPhotoBytes);
+  const report = await createReportPdf(metadata, loadImage, maxPhotoBytes);
+  for (const [index, pair] of pages.entries()) {
+   beforePage(index, reducing);
+   await new Promise(resolve => requestAnimationFrame(resolve));
    if (!isCurrent()) return null;
-   const image = canvas ? await canvasToBlob(canvas, 'image/jpeg', .89) : null;
-   if (!isCurrent()) return null;
-   pageReady(image, index);
-  } finally {
-   if (canvas) {
-    canvas.width = 0;
-    canvas.height = 0;
+   const canvas = await report.addPage(pair, index, pages.length, withPreview);
+   try {
+    if (!isCurrent()) return null;
+    const image = canvas ? await canvasToBlob(canvas, 'image/jpeg', .89) : null;
+    if (!isCurrent()) return null;
+    pageReady(image, index);
+   } finally {
+    if (canvas) {
+     canvas.width = 0;
+     canvas.height = 0;
+    }
    }
   }
+  const pdf = await report.save();
+  if (!isCurrent()) return null;
+  if (pdf.size <= PDF_ATTACHMENT_LIMIT) return {pdf, compressed:report.compressed};
+  const excess = pdf.size - PDF_ATTACHMENT_LIMIT;
+  budget = Math.min(budget, report.photoBytes) - Math.ceil(excess * 1.12) - 8_000;
  }
- return report.save();
+ throw new PdfSizeLimitError();
+}
+
+function pdfSizeLabel(bytes) {
+ return bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)}KB` : `${(bytes / 1_000_000).toFixed(2)}MB`;
 }
 
 function pdfName() {
@@ -664,9 +819,9 @@ async function savePdf() {
  button.setAttribute('aria-busy', 'true');
  button.textContent = 'PDFを作成中…';
  try {
-  const pdf = await buildPdf(pages, {
-   beforePage(index) {
-    $('footerStatus').textContent = `PDFを作成中 ${index + 1} / ${pages.length}ページ`;
+  const {pdf, compressed} = await buildPdf(pages, {
+   beforePage(index, reducing) {
+    $('footerStatus').textContent = `${reducing ? '写真を調整中' : 'PDFを作成中'} ${index + 1} / ${pages.length}ページ`;
    },
    pageReady(image, index) {
     const percent = Math.floor((index + 1) * 100 / (pages.length + 1));
@@ -675,10 +830,10 @@ async function savePdf() {
    }
   });
   downloadBlob(pdf, name);
-  toast(`PDFを作成しました（${pages.length}ページ）`, 'success');
+  toast(`PDFを作成しました（${pdfSizeLabel(pdf.size)}${compressed ? '・写真を調整' : ''}）`, 'success');
  } catch (error) {
   console.error(error);
-  toast('PDFを作成できませんでした', 'error');
+  toast(error.name === 'PdfSizeLimitError' ? error.message : 'PDFを作成できませんでした', 'error');
  } finally {
   pdfWorking = false;
   button.removeAttribute('aria-busy');
@@ -726,29 +881,31 @@ async function openPdfPreview() {
  renderPdfPreview(job);
  $('pdfPreviewDialog').showModal();
  try {
-  const pdf = await buildPdf(pages, {
-   beforePage(index) {
-    $('pdfPreviewStatus').textContent = `作成中 ${index + 1} / ${pages.length}ページ`;
+  const result = await buildPdf(pages, {
+   beforePage(index, reducing) {
+    $('pdfPreviewStatus').textContent = `${reducing ? '写真を調整中' : '作成中'} ${index + 1} / ${pages.length}ページ`;
    },
-   pageReady(image) {
-    job.images.push(URL.createObjectURL(image));
+   pageReady(image, index) {
+    if (job.images[index]) URL.revokeObjectURL(job.images[index]);
+    job.images[index] = URL.createObjectURL(image);
     renderPdfPreview(job);
    },
    withPreview: true,
    isCurrent: () => pdfPreview === job
   });
   if (pdfPreview !== job) return;
+  const {pdf, compressed} = result;
   job.file = new File([pdf], job.name, {type:'application/pdf'});
   $('savePreviewPdf').disabled = false;
   if (navigator.share && navigator.canShare?.({files:[job.file]})) {
    $('sharePdf').hidden = false;
    $('sharePdf').disabled = false;
   }
-  $('pdfPreviewStatus').textContent = '';
+  $('pdfPreviewStatus').textContent = `${pdfSizeLabel(job.file.size)} / 上限4MB${compressed ? '・添付用に写真を調整済み' : ''}`;
  } catch (error) {
   if (pdfPreview !== job) return;
   console.error(error);
-  $('pdfPreviewStatus').textContent = 'PDFを作成できませんでした。閉じてからもう一度お試しください。';
+  $('pdfPreviewStatus').textContent = error.name === 'PdfSizeLimitError' ? error.message : 'PDFを作成できませんでした。閉じてからもう一度お試しください。';
  }
 }
 
@@ -778,7 +935,7 @@ for (const [id, direction] of [['prevPdfPage', -1], ['nextPdfPage', 1]]) {
 $('savePreviewPdf').addEventListener('click', () => {
  if (!pdfPreview?.file) return;
  downloadBlob(pdfPreview.file, pdfPreview.name);
- $('pdfPreviewStatus').textContent = 'PDFを作成しました';
+ $('pdfPreviewStatus').textContent = `PDFを作成しました（${pdfSizeLabel(pdfPreview.file.size)}）`;
 });
 
 $('sharePdf').addEventListener('click', async () => {
