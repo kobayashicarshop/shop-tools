@@ -229,15 +229,36 @@ body.photo-page { padding-bottom: calc(166px + var(--toolbar-safe)) !important; 
 }
 .compare.lr .pane + .pane { border-left: 2px solid #fff; }
 .compare.tb .pane + .pane { border-top: 2px solid #fff; }
+.compare.slider { max-height: none; }
+.slider-toolbar, .alignment-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  background: var(--tool-surface);
+}
+.slider-toolbar .hint { flex: 1 1 180px; margin: 0; }
+.alignment-controls { border-top: 1px solid var(--tool-line); }
+.alignment-zoom { display: flex; align-items: center; gap: 7px; }
+.alignment-zoom output { min-width: 3.25em; text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; }
 .slider-surface { position: relative; width: 100%; height: 100%; touch-action: pan-y; cursor: ew-resize; }
+.slider-surface:focus-visible { outline-offset: -3px; }
+.slider-surface[data-aligning="true"] { touch-action: none; cursor: grab; }
+.slider-surface[data-aligning="true"]:active { cursor: grabbing; }
 .slider-layer { position: absolute; inset: 0; overflow: hidden; }
-.slider-layer.after { z-index: 2; }
+.slider-layer .slider-photo { inset: 0 auto auto 0; object-fit: fill; }
+.slider-layer.after { z-index: 2; clip-path: inset(0 0 0 var(--compare-position)); }
+.slider-surface[data-aligning="true"] .slider-layer.after { clip-path: none; opacity: .5; }
+.slider-surface[data-aligning="true"] :is(.divider-line, .handle, .label) { display: none; }
 .compare .slider-label-right { right: 8px; left: auto; }
-.divider-line { position: absolute; z-index: 4; inset-block: 0; width: 3px; background: #fff; box-shadow: 0 0 4px #0005; pointer-events: none; }
+.divider-line { position: absolute; z-index: 4; inset-block: 0; left: var(--compare-position); width: 3px; background: #fff; box-shadow: 0 0 4px #0005; pointer-events: none; }
 .handle {
   position: absolute;
   z-index: 5;
   top: 50%;
+  left: var(--compare-position);
   display: grid;
   place-items: center;
   width: 34px;

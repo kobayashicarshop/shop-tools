@@ -8,10 +8,74 @@ const LINE = '#dce1e7';
 const MARK = '#b22121';
 const FONT_FAMILY = 'Photo Report JP';
 const FALLBACK_FONT = 'system-ui, "Hiragino Sans", Meiryo, sans-serif';
+export const PDF_ATTACHMENT_LIMIT = 4_000_000;
+export class PdfSizeLimitError extends Error {
+  constructor() {
+    super('4MB以内に収められませんでした。掲載する写真の枚数を減らしてください。');
+    this.name = 'PdfSizeLimitError';
+  }
+}
 const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja') : null;
 let resources;
 
 const graphemes = text => segmenter ? Array.from(segmenter.segment(text), part => part.segment) : Array.from(text);
+const photoSides = pair => pair.kind === 'single' ? ['photo'] : ['before', 'after'];
+
+function sourceSize(source) {
+  const comma = source.indexOf(',');
+  if (!source.startsWith('data:') || comma < 0) return 0;
+  const length = source.length - comma - 1;
+  if (!source.slice(0, comma).endsWith(';base64')) return length;
+  const padding = source.endsWith('==') ? 2 : source.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor(length * 3 / 4) - padding);
+}
+
+export function photoByteLimit(pages, budget) {
+  const sources = new Set(pages.flatMap(pair => photoSides(pair).map(side => pair[side])));
+  const sizes = [...sources].map(sourceSize).sort((a, b) => a - b);
+  // Keep small pictures as-is and distribute the remaining bytes across the larger ones.
+  for (const [index, size] of sizes.entries()) {
+    const share = Math.floor(budget / (sizes.length - index));
+    if (size > share) return share;
+    budget -= size;
+  }
+  return Infinity;
+}
+
+function jpegBlob(canvas, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('写真を変換できませんでした')), 'image/jpeg', quality);
+  });
+}
+
+async function fitPhotoBytes(image, initialSize, maxBytes) {
+  const canvas = document.createElement('canvas');
+  const largestEdge = Math.max(image.naturalWidth, image.naturalHeight);
+  let scale = Math.min(1, 3200 / largestEdge, Math.sqrt(maxBytes * 3 / Math.max(1, initialSize)));
+  try {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext('2d', {alpha:false});
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const sharp = await jpegBlob(canvas, .94);
+      if (sharp.size <= maxBytes) return sharp;
+      const smaller = await jpegBlob(canvas, .76);
+      if (smaller.size <= maxBytes) {
+        const quality = .76 + .18 * (maxBytes - smaller.size) / (sharp.size - smaller.size);
+        const candidate = await jpegBlob(canvas, quality);
+        return candidate.size <= maxBytes ? candidate : smaller;
+      }
+      scale *= Math.min(.86, Math.sqrt(maxBytes / smaller.size) * .97);
+    }
+    throw new PdfSizeLimitError();
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
 
 function loadScript(file, globalName) {
   if (window[globalName]) return Promise.resolve(window[globalName]);
@@ -235,7 +299,7 @@ function paintPreview(scene, metrics) {
     ctx.beginPath();
     ctx.rect(frame.x, frame.y, frame.width, frame.height);
     ctx.clip();
-    ctx.drawImage(image, rect.x, rect.y, rect.width, rect.height);
+    ctx.drawImage(photo.previewImage ?? image, rect.x, rect.y, rect.width, rect.height);
     ctx.lineCap = 'round';
     for (const [color, lineWidth] of [['#fff', 4.2], [MARK, 2.2]]) {
       ctx.strokeStyle = color;
@@ -282,7 +346,7 @@ function rasterText(run, size, fill) {
   return {data:canvas.toDataURL('image/png'), width:canvas.width / scale, height:canvas.height / scale, above, padding};
 }
 
-export async function createReportPdf(report, loadImage) {
+export async function createReportPdf(report, loadImage, maxPhotoBytes = Infinity) {
   const {lib, fontkit, bytes} = await loadResources();
   const pdf = await lib.PDFDocument.create({updateMetadata:false});
   pdf.registerFontkit(fontkit);
@@ -292,32 +356,32 @@ export async function createReportPdf(report, loadImage) {
   const metrics = createTextMetrics(font);
   const photosBySource = new Map();
   const fallbackByText = new Map();
+  let photoBytes = 0;
+  let compressed = false;
   const color = hex => lib.rgb(...hex.slice(1).match(/../g).map(part => parseInt(part, 16) / 255));
 
   async function embedPhoto({image, source}) {
     if (photosBySource.has(source)) return photosBySource.get(source);
+    const initialSize = sourceSize(source);
     let embedded;
-    try {
-      if (source.startsWith('data:image/jpeg;')) embedded = await pdf.embedJpg(source);
-      else if (source.startsWith('data:image/png;')) embedded = await pdf.embedPng(source);
-    } catch {
-      // Some legacy drafts contain images the browser can open but the PDF importer cannot read.
+    let blob;
+    if (initialSize <= maxPhotoBytes) {
+      try {
+        if (source.startsWith('data:image/jpeg;')) embedded = await pdf.embedJpg(source);
+        else if (source.startsWith('data:image/png;')) embedded = await pdf.embedPng(source);
+      } catch {
+        // Some legacy drafts contain images the browser can open but the PDF importer cannot read.
+      }
     }
     if (!embedded || embedded.width !== image.naturalWidth || embedded.height !== image.naturalHeight) {
-      const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 2100 / Math.max(image.naturalWidth, image.naturalHeight));
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      const ctx = canvas.getContext('2d', {alpha:false});
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      embedded = await pdf.embedJpg(canvas.toDataURL('image/jpeg', .90));
-      canvas.width = 0;
-      canvas.height = 0;
+      blob = await fitPhotoBytes(image, initialSize, maxPhotoBytes);
+      embedded = await pdf.embedJpg(await blob.arrayBuffer());
+      compressed ||= Number.isFinite(maxPhotoBytes);
     }
-    photosBySource.set(source, embedded);
-    return embedded;
+    const entry = {embedded, blob};
+    photosBySource.set(source, entry);
+    photoBytes += blob?.size ?? initialSize;
+    return entry;
   }
 
   async function drawPage(scene) {
@@ -327,7 +391,7 @@ export async function createReportPdf(report, loadImage) {
     }
     for (const photo of scene.photos) {
       const {frame, imageRect:rect} = photo;
-      const image = await embedPhoto(photo);
+      const {embedded:image} = await embedPhoto(photo);
       page.pushOperators(lib.pushGraphicsState(),
         lib.rectangle(frame.x, PAGE.height - frame.y - frame.height, frame.width, frame.height), lib.clip(), lib.endPath());
       page.drawImage(image, {x:rect.x, y:PAGE.height - rect.y - rect.height, width:rect.width, height:rect.height});
@@ -364,8 +428,7 @@ export async function createReportPdf(report, loadImage) {
 
   return {
     async addPage(pair, index, count, withPreview) {
-      const sides = pair.kind === 'single' ? ['photo'] : ['before', 'after'];
-      const photos = await Promise.all(sides.map(async side => ({
+      const photos = await Promise.all(photoSides(pair).map(async side => ({
         source:pair[side],
         image:await loadImage(pair[side]),
         adjustment:pair[side + 'Adj'],
@@ -373,8 +436,24 @@ export async function createReportPdf(report, loadImage) {
       })));
       const scene = composePage(report, pair, photos, index, count, metrics);
       await drawPage(scene);
-      return withPreview ? paintPreview(scene, metrics) : null;
+      if (!withPreview) return null;
+      const urls = [];
+      try {
+        for (const photo of scene.photos) {
+          const {blob} = photosBySource.get(photo.source);
+          if (blob) {
+            const url = URL.createObjectURL(blob);
+            urls.push(url);
+            photo.previewImage = await loadImage(url);
+          }
+        }
+        return paintPreview(scene, metrics);
+      } finally {
+        for (const url of urls) URL.revokeObjectURL(url);
+      }
     },
+    get photoBytes() { return photoBytes; },
+    get compressed() { return compressed; },
     async save() {
       return new Blob([await pdf.save({useObjectStreams:false})], {type:'application/pdf'});
     }
