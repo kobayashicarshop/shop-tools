@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import fontkit from '../before-after-tsukurukun/vendor/fontkit-1.1.1.min.js';
-import { fitPerspective } from '../before-after-tsukurukun/perspective.js';
+import { fitPerspective, fitPhotoAlignment } from '../before-after-tsukurukun/perspective.js';
 import { photoByteLimit } from '../before-after-tsukurukun/report-pdf.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -56,6 +56,25 @@ test('Four corresponding landmarks recover perspective and reject invalid points
   assert(Math.abs((d*x + e*y + f) / (1 + g*x + h*y) - v) < 1e-8);
   assert.throws(() => fitPerspective(before, [after[1], after[0], after[2], after[3]]), /同じ4か所/);
   assert.throws(() => fitPerspective(before, [[.1, .1], [.2, .2], [.3, .3], [.4, .4]]), /同じ4か所/);
+});
+
+test('Photo alignment can use fewer landmarks while preserving photo proportions', () => {
+  const portrait = {naturalWidth:750, naturalHeight:1000};
+  const landscape = {naturalWidth:1250, naturalHeight:1000};
+  const points = [[.2,.2], [.8,.35], [.35,.75]];
+  const transforms = [
+    ([x,y]) => [.6*x + .2, y + .07],
+    ([x,y]) => [(.8*.75*x - .2*y) / 1.25 + .28, .2*.75*x + .8*y + .05],
+    ([x,y]) => [.7*x + .1*y + .1, .15*x + .7*y + .03]
+  ];
+  for (const [index, to] of transforms.entries()) {
+    const before = points.slice(0, index + 1);
+    const {coefficients:[a,b,c,d,e,f]} = fitPhotoAlignment(before, before.map(to), portrait, landscape);
+    const [x,y] = [.41,.52];
+    const [u,v] = to([x,y]);
+    assert(Math.abs(a*x + b*y + c - u) < 1e-8);
+    assert(Math.abs(d*x + e*y + f - v) < 1e-8);
+  }
 });
 
 test('Pages artifact preserves application bytes, includes all paths, and excludes private/repository files', () => {
