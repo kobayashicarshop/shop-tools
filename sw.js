@@ -1,12 +1,12 @@
 /* Static shell only; never cache user data, generated PDFs or file uploads. */
-const CACHE='toolbox-shell-v42', ROOT=new URL('./',self.registration.scope);
+const CACHE='toolbox-shell-v43', ROOT=new URL('./',self.registration.scope);
 const CORE=[
  './','./index.html','./shared/shell.js','./shared/shell.css','./shared/shell.css?v=25','./shared/tool-ui.css?v=26',
  './manifest.webmanifest','./icons/app-icon.svg',
  './merchant-calculator/','./merchant-calculator/app.js?v=25','./merchant-calculator/style.css?v=26',
  './receipt/','./receipt/app.js?v=26','./receipt/style.css?v=26',
  './estimate/','./estimate/app.js?v=26','./estimate/style.css?v=25',
- './before-after-tsukurukun/','./before-after-tsukurukun/style.css?v=42','./before-after-tsukurukun/report-pdf.js?v=42',
+ './before-after-tsukurukun/','./before-after-tsukurukun/style.css?v=43','./before-after-tsukurukun/report-pdf.js?v=42','./before-after-tsukurukun/perspective.js?v=43',
  './before-after-tsukurukun/vendor/pdf-lib-1.17.1.min.js','./before-after-tsukurukun/vendor/fontkit-1.1.1.min.js','./before-after-tsukurukun/vendor/mplus-1p-regular.woff','./settings/',
  './checklist/','./checklist/app.js?v=39','./checklist/store.js?v=27','./checklist/photos.js','./checklist/links.js?v=29','./checklist/pdf.js?v=33','./checklist/style.css?v=39','./checklist/reorder.js?v=37',
  './inventory/','./inventory/app.js?v=26','./inventory/style.css?v=26','./inventory/store.js','./inventory/scanner.js',
