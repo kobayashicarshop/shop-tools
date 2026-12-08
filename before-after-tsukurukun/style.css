@@ -142,6 +142,37 @@ body.photo-page { padding-bottom: calc(166px + var(--toolbar-safe)) !important; 
 .item-details { margin-top: 6px; border-top: 1px solid var(--tool-line); }
 .item-details:first-of-type { margin-top: 10px; }
 .item-details .disclosure-body { padding-block: 0 10px; }
+.marker-editors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.marker-editor { display: grid; align-content: start; gap: 8px; padding: 8px; border: 1px solid var(--tool-line); border-radius: 10px; }
+.marker-editor .field { margin: 0; }
+.marker-editor [data-marker-area] { text-align: center; }
+.marker-photo {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  line-height: 0;
+  cursor: crosshair;
+}
+.photo-page .marker-photo:active { transform: none; }
+.marker-photo img { display: block; width: auto; height: auto; max-width: 100%; max-height: 320px; }
+.marker-pointer { position: absolute; left: var(--marker-x); top: var(--marker-y); pointer-events: none; }
+.marker-pointer[data-kind="circle"] {
+  width: 24px;
+  height: 24px;
+  border: 2px solid #b22121;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff;
+  transform: translate(-50%, -50%);
+}
+.marker-pointer[data-kind="arrow"] { transform: rotate(var(--marker-angle)); }
+.marker-pointer[data-kind="arrow"]::before, .marker-pointer[data-kind="arrow"]::after { content: ''; position: absolute; }
+.marker-pointer[data-kind="arrow"]::before { width: 30px; height: 2px; right: 0; top: -1px; background: #b22121; box-shadow: 0 0 0 1px #fff; }
+.marker-pointer[data-kind="arrow"]::after { width: 11px; height: 11px; right: 1px; top: -6px; border: solid #b22121; border-width: 2px 2px 0 0; transform: rotate(45deg); }
 .report-details summary strong { display: block; font-size: 17px; }
 .report-details summary small { display: block; margin-top: 2px; color: var(--tool-muted); font-size: 13px; font-weight: 400; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -290,6 +321,7 @@ body.photo-page { padding-bottom: calc(166px + var(--toolbar-safe)) !important; 
   .topbar .status { font-size: 12px; }
   .form-grid.three { grid-template-columns: 1fr; }
   .pair-card { padding: 10px; }
+  .marker-editors { grid-template-columns: 1fr; }
 }
 @media (max-height: 420px) and (orientation: landscape) {
   .pdf-dialog-content { overflow-y: auto; }

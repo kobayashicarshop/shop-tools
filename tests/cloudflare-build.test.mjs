@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import fontkit from '../before-after-tsukurukun/vendor/fontkit-1.1.1.min.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const publicFiles = [
@@ -14,7 +15,9 @@ const publicFiles = [
   'estimate/index.html', 'estimate/style.css', 'estimate/app.js',
   'merchant-calculator/index.html', 'merchant-calculator/style.css',
   'merchant-calculator/app.js', 'merchant-calculator/manifest.webmanifest',
-  'before-after-tsukurukun/index.html', 'before-after-tsukurukun/style.css', 'settings/index.html',
+  'before-after-tsukurukun/index.html', 'before-after-tsukurukun/style.css', 'before-after-tsukurukun/report-pdf.js',
+  'before-after-tsukurukun/vendor/pdf-lib-1.17.1.min.js', 'before-after-tsukurukun/vendor/fontkit-1.1.1.min.js',
+  'before-after-tsukurukun/vendor/mplus-1p-regular.woff', 'before-after-tsukurukun/vendor/licenses.txt', 'settings/index.html',
   'checklist/index.html', 'checklist/app.js', 'checklist/reorder.js', 'checklist/store.js', 'checklist/photos.js', 'checklist/links.js', 'checklist/pdf.js', 'checklist/style.css',
   'inventory/index.html', 'inventory/app.js', 'inventory/style.css',
   'inventory/store.js', 'inventory/scanner.js',
@@ -25,6 +28,11 @@ const publicFiles = [
 const checksum = bytes => createHash('sha256').update(bytes).digest('hex');
 const filesUnder = dir => readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
   entry.isDirectory() ? filesUnder(path.join(dir, entry.name)).map(p => entry.name + '/' + p) : [entry.name]);
+
+test('The PDF font keeps glyph offsets aligned when fontkit embeds a subset', () => {
+  const font = fontkit.create(readFileSync(path.join(root, 'before-after-tsukurukun/vendor/mplus-1p-regular.woff')));
+  assert(font.loca.offsets.every(offset => offset % 2 === 0), 'Short subset offsets must represent every glyph boundary');
+});
 
 test('Pages artifact preserves application bytes, includes all paths, and excludes private/repository files', () => {
   const sandbox = mkdtempSync(path.join(tmpdir(), 'shop-tools-pages-test-'));
