@@ -9,35 +9,53 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../shared/tool-ui.css?v=26">
 <link rel="stylesheet" href="../shared/shell.css?v=25" data-tool-style>
-<link rel="stylesheet" href="./style.css?v=26">
+<link rel="stylesheet" href="./style.css?v=40">
 </head>
 <body class="tool-page photo-page">
 <main id="photoEditor" class="app tool-width" inert>
  <header class="topbar tool-header"><h1>ビフォアフつくるくん</h1><span id="saveStatus" class="status">準備中…</span></header>
- <p class="intro">ビフォー・アフターの比較写真や単体写真をまとめて、A4縦の作業報告書を作れます。</p>
- <section class="tool-card"><div class="card-head"><div><h2>報告書の情報</h2><p>会社名・名前は端末に保存され、次の報告書にも引き継がれます。</p></div></div>
-  <div class="form-grid three"><label class="field"><span>タイトル</span><input id="docTitle" type="text" maxlength="45" placeholder="作業前後のご報告"></label><label class="field"><span>施工日</span><input id="workDate" type="date"></label><label class="field"><span>お客様名（任意）</span><input id="customerName" type="text" maxlength="80" placeholder="お客様名"></label></div>
-  <div class="form-grid"><label class="field"><span>会社名（任意）</span><input id="companyName" type="text" maxlength="75" placeholder="会社名"></label><label class="field"><span>名前（任意）</span><input id="staffName" type="text" maxlength="60" placeholder="名前"></label><label class="field full"><span>全体メモ（任意・PDFの1ページ目に表示）</span><textarea id="docNote" maxlength="120" placeholder="例：作業前後の写真をご確認ください。"></textarea></label></div>
- </section>
- <section class="tool-card"><div class="card-head"><div><h2>掲載する写真 <span id="pairCount" class="pill">1項目</span></h2><p>1項目につきPDFの1ページを使います。</p></div><span id="photoCount" class="pill">0件 完成</span></div>
+ <section class="tool-card" aria-labelledby="photosHeading">
+  <div class="card-head"><h2 id="photosHeading">掲載する写真</h2><p>1項目につきPDF 1ページ</p></div>
   <div id="pairs" class="items"></div>
-  <div class="add-wrap"><div class="button-row"><button id="addPair" class="btn soft">＋ 比較写真（2枚）</button><button id="addSingle" class="btn soft">＋ 単体写真（1枚）</button></div><p>並び順がそのままPDFのページ順になります。</p></div>
+  <div class="add-wrap button-row"><button id="addPair" class="btn soft">＋ 比較写真</button><button id="addSingle" class="btn soft">＋ 単体写真</button></div>
  </section>
+ <details id="reportDetails" class="tool-card disclosure report-details">
+  <summary><span><strong>報告書の情報</strong><small>タイトル・施工日・お客様名・全体メモ</small></span></summary>
+  <div class="disclosure-body">
+   <div class="form-grid three"><label class="field"><span>タイトル</span><input id="docTitle" type="text" maxlength="45" placeholder="作業前後のご報告"></label><label class="field"><span>施工日</span><input id="workDate" type="date"></label><label class="field"><span>お客様名（任意）</span><input id="customerName" type="text" maxlength="80" placeholder="お客様名"></label></div>
+   <div class="form-grid"><label class="field"><span>会社名（任意）</span><input id="companyName" type="text" maxlength="75" placeholder="会社名"></label><label class="field"><span>名前（任意）</span><input id="staffName" type="text" maxlength="60" placeholder="名前"></label><p class="hint full">会社名・名前は、次の報告書にも引き継がれます。</p><label class="field full"><span>全体メモ（任意・PDFの1ページ目に表示）</span><textarea id="docNote" maxlength="120" placeholder="例：作業前後の写真をご確認ください。"></textarea></label></div>
+  </div>
+ </details>
  <div class="button-row"><button id="newDocument" class="btn danger">新しく作成（入力を消去）</button></div>
  <p class="footnote">会員登録・広告なし。写真は端末内で処理され、サーバーに送信されません。<br>写真・コメント・顧客名はこの端末の下書きに自動保存します。ブラウザーのデータ削除で消える場合があるため、必要なPDFは保存してください。<br>写真の個人情報は、お客様の許可を確認してから共有してください。</p>
 </main>
-<div class="footer-actions"><div class="inner tool-width"><button id="createPdf" class="btn primary" disabled>PDFを保存</button><button id="sharePdf" class="btn soft" disabled>PDFを共有</button></div><div class="inner tool-width"><span id="footerStatus" class="foot-status" role="status">準備中…</span></div></div>
+<div class="footer-actions"><div class="inner tool-width">
+ <span id="footerStatus" class="foot-status" role="status">準備中…</span>
+ <div class="button-row"><button id="openPdfPreview" class="btn soft" disabled>PDFを確認</button><button id="createPdf" class="btn primary" disabled>PDFを保存</button></div>
+</div></div>
+<dialog id="pdfPreviewDialog" class="pdf-dialog" aria-labelledby="pdfPreviewTitle">
+ <div class="pdf-dialog-content">
+  <header class="pdf-dialog-head"><h2 id="pdfPreviewTitle">PDFの仕上がり</h2><button id="closePdfPreview" class="btn soft" autofocus>閉じる</button></header>
+  <p id="pdfOmitted" class="pdf-notice" hidden></p>
+  <div class="pdf-page-view"><img id="pdfPreviewImage" alt="" hidden></div>
+  <div id="pdfPageNav" class="pdf-page-nav" role="group" aria-label="プレビューのページ移動">
+   <button id="prevPdfPage" class="btn soft">前のページ</button><span id="pdfPageNumber" aria-live="polite"></span><button id="nextPdfPage" class="btn soft">次のページ</button>
+  </div>
+  <p id="pdfPreviewStatus" class="foot-status" role="status"></p>
+  <div class="button-row"><button id="sharePdf" class="btn soft" disabled hidden>PDFを共有</button><button id="savePreviewPdf" class="btn primary" disabled>PDFを保存</button></div>
+ </div>
+</dialog>
 <div id="toast" class="tool-toast" role="status"></div>
 <script>(()=>{'use strict';
 const $=id=>document.getElementById(id);
-const DB='before_after_tsukurukun_v1',STORE='drafts',CURRENT='current',FALLBACK='before_after_tsukurukun_fallback_v1',IDENTITY='before_after_tsukurukun_identity_v1';
+const DB='before_after_tsukurukun_v1',STORE='drafts',CURRENT='current',IDENTITY='before_after_tsukurukun_identity_v1';
 const state={title:'作業前後のご報告',date:'',company:'',staff:'',customer:'',note:'',pairs:[]};
 const emptyAdj=()=>({zoom:1,x:0,y:0});
 const newPair=()=>({id:crypto.randomUUID?.()||String(Date.now())+Math.random(),kind:'pair',title:'',comment:'',before:'',after:'',mode:'lr',slider:50,labels:true,beforeAdj:emptyAdj(),afterAdj:emptyAdj()});
 const newSingle=()=>({id:crypto.randomUUID?.()||String(Date.now())+Math.random(),kind:'single',title:'',comment:'',photo:'',photoAdj:emptyAdj()});
 const isSingle=p=>p.kind==='single';
 const isReady=p=>isSingle(p)?!!p.photo:!!(p.before&&p.after);
-let db=null,saveTimer=0,photoTask=null,pdfWorking=false;
+let db=null,saveTimer=0,photoTask=null,pdfWorking=false,pdfPreview=null;
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const validModes=new Set(['lr','tb','slider']);
 const escape=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -45,11 +63,10 @@ const clamp=(n,min,max)=>Math.min(max,Math.max(min,Number(n)||0));
 const getPair=id=>state.pairs.find(p=>p.id===id);
 const toast=(msg,tone='info')=>{const el=$('toast');el.textContent=msg;el.dataset.tone=tone;el.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),2500)};
 function setStatus(message,tone='info'){
- for(const id of ['saveStatus','footerStatus']){
-  const status=$(id);
-  if(status.textContent!==message)status.textContent=message;
-  status.dataset.tone=tone;status.classList.toggle('tool-working',tone==='working');
- }
+ const status=$('saveStatus');
+ if(status.textContent!==message)status.textContent=message;
+ status.dataset.tone=tone;
+ status.classList.toggle('tool-working',tone==='working');
 }
 function openDb(){return new Promise((resolve,reject)=>{if(!('indexedDB'in window)){reject(new Error('IndexedDBなし'));return}const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains(STORE))r.result.createObjectStore(STORE)};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 function readDraft(){return new Promise((resolve,reject)=>{if(!db){resolve(null);return}const tx=db.transaction(STORE,'readonly'),q=tx.objectStore(STORE).get(CURRENT);q.onsuccess=()=>resolve(q.result||null);q.onerror=()=>reject(q.error)})}
@@ -61,14 +78,14 @@ function saveSoon(){
  saveTimer=setTimeout(()=>{saveNow().catch(error=>{setStatus('保存できません。端末容量をご確認ください','error');console.error(error)})},750);
 }
 async function saveNow(){
- clearTimeout(saveTimer);persistIdentity();
+ clearTimeout(saveTimer);saveTimer=0;persistIdentity();
  const serial=revision, snapshot=JSON.parse(JSON.stringify(state));
  saveQueue=saveQueue.catch(()=>{}).then(async()=>{
   if(!db)throw new Error('ブラウザーの写真保存機能を利用できません');
   await putDraft({...snapshot,schemaVersion:2,updatedAt:new Date().toISOString()});
  });
  await saveQueue;
- if(serial===revision){dirty=false;if(!pdfWorking&&!photoTask)setStatus('下書き保存済み','success')}
+ if(serial===revision){dirty=false;if(!photoTask)setStatus('下書き保存済み','success')}
  return true;
 }
 function migrate(raw){
@@ -102,94 +119,385 @@ function restoreIdentity(){
  }catch(e){console.warn('会社名・名前の復元:',e)}
 }
 function hydrateForm(){for(const [id,key] of Object.entries({docTitle:'title',workDate:'date',companyName:'company',staffName:'staff',customerName:'customer',docNote:'note'}))$(id).value=state[key]}
-function transform(adj){return `translate(${Number(adj.x)||0}%,${Number(adj.y)||0}%) scale(${Number(adj.zoom)||1})`}
-function photoHtml(src,adj,placeholder){return src?`<img class="photo" draggable="false" alt="" src="${src}" style="transform:${transform(adj)}">`:`<div class="placeholder">${placeholder}<br>写真を選んでください</div>`}
-function label(text,side){return `<span class="label ${side?'slider-label-right':''}">${text}</span>`}
-function preview(pair){if(isSingle(pair))return `<div class="preview-frame"><div class="compare single" data-preview="${pair.id}"><div class="pane" data-photo="photo">${photoHtml(pair.photo,pair.photoAdj,'単体写真')}</div></div></div>`;let inner='';if(pair.mode==='lr'||pair.mode==='tb'){
- inner=`<div class="pane" data-photo="before">${photoHtml(pair.before,pair.beforeAdj,'BEFORE')}${pair.labels?label('BEFORE'):''}</div><div class="pane" data-photo="after">${photoHtml(pair.after,pair.afterAdj,'AFTER')}${pair.labels?label('AFTER'):''}</div>`;
-}else{
- inner=`<div class="slider-surface" data-slide-surface="${pair.id}"><div class="slider-layer before" data-photo="before">${photoHtml(pair.before,pair.beforeAdj,'BEFORE')}${pair.labels?label('BEFORE'):''}</div><div class="slider-layer after" data-photo="after" style="clip-path:inset(0 0 0 ${pair.slider}%)">${photoHtml(pair.after,pair.afterAdj,'AFTER')}${pair.labels?label('AFTER',true):''}</div><div class="divider-line" style="left:${pair.slider}%"></div><div class="handle" style="left:${pair.slider}%" aria-hidden="true">&harr;&#xfe0e;</div></div>`;
+const photoNames = { before: '作業前', after: '作業後', photo: '掲載する写真' };
+const hasPhoto = pair => isSingle(pair) ? Boolean(pair.photo) : Boolean(pair.before || pair.after);
+const itemTitle = (pair, index) => pair.title || (isSingle(pair) ? `単体写真 ${index + 1}` : `比較写真 ${index + 1}`);
+const getCard = id => $('pairs').querySelector(`[data-pair="${CSS.escape(id)}"]`);
+
+function transform(adj) {
+ return `translate(${adj.x}%,${adj.y}%) scale(${adj.zoom})`;
 }
-return `<div class="preview-frame"><div class="compare ${pair.mode}" data-preview="${pair.id}">${inner}</div>${pair.mode==='slider'?`<div class="slider-row"><label>比較位置 <input aria-label="比較位置" data-slider="${pair.id}" type="range" min="0" max="100" value="${pair.slider}"> <span data-slider-value="${pair.id}">${pair.slider}%</span></label></div>`:''}</div>`}
-function adjustHtml(pair,side){const a=pair[side+'Adj'];return `<div class="adjust"><b>${side==='photo'?'単体写真':side==='before'?'BEFORE':'AFTER'} の位置</b>${[['zoom','拡大',1,3,.01],['x','左右',-55,55,1],['y','上下',-55,55,1]].map(([key,txt,min,max,step])=>`<label>${txt}<input aria-label="${side}${txt}" data-adjust="${pair.id}" data-side="${side}" data-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${a[key]}"></label>`).join('')}<button class="btn sm soft full" data-reset-adj="${pair.id}" data-side="${side}">位置を戻す</button></div>`}
-function kindSelector(pair){return `<div class="kind-selector" role="group" aria-label="写真の種類"><button aria-pressed="${!isSingle(pair)}" data-kind="pair" data-id="${pair.id}" type="button">比較（2枚）</button><button aria-pressed="${isSingle(pair)}" data-kind="single" data-id="${pair.id}" type="button">単体写真（1枚）</button></div>`}
-function singleMarkup(pair,index){const complete=isReady(pair),pageNumber=state.pairs.slice(0,index+1).filter(isReady).length;return `<article class="pair-card" data-pair="${pair.id}">
-<div class="item-head"><div><h3 data-pair-heading="${pair.id}">${escape(pair.title||`写真 ${index+1}`)}</h3><div class="sub" data-ready="${complete}">${complete?`PDF ${pageNumber}ページ目`:'写真を選ぶとPDFに追加'}</div></div><div class="button-row"><button class="btn sm" data-move="${pair.id}" data-dir="-1" ${index===0?'disabled':''} aria-label="前へ移動">↑</button><button class="btn sm" data-move="${pair.id}" data-dir="1" ${index===state.pairs.length-1?'disabled':''} aria-label="後へ移動">↓</button><button class="btn sm danger" data-remove="${pair.id}" aria-label="写真を削除">削除</button></div></div>
-<div class="pair-body"><div class="editor">${kindSelector(pair)}<label class="field"><span>写真のタイトル</span><input type="text" data-text="title" data-id="${pair.id}" maxlength="70" placeholder="例：取付完了写真" value="${escape(pair.title)}"></label><div class="photo-pick single-photo-pick"><h4>掲載する写真</h4><label class="file-label">写真を選ぶ・変更<input data-file="photo" data-id="${pair.id}" type="file" accept="image/*"></label><small>${pair.photo?'写真を設定済み':'未設定'}</small></div><label class="field"><span>写真コメント（PDFにも表示）</span><textarea data-text="comment" data-id="${pair.id}" maxlength="250" placeholder="写真についての説明を入力">${escape(pair.comment)}</textarea></label></div><div class="preview-col"><div class="preview-head"><strong>プレビュー</strong><small>A4縦・単体写真</small></div>${preview(pair)}<div class="adjustments single">${adjustHtml(pair,'photo')}</div><div class="pair-foot"><span class="hint">写真の位置調整はPDFにも反映されます。</span></div></div></div></article>`}
-function pairMarkup(pair,index){if(isSingle(pair))return singleMarkup(pair,index);const complete=isReady(pair);const pageNumber=state.pairs.slice(0,index+1).filter(isReady).length;return `<article class="pair-card" data-pair="${pair.id}">
- <div class="item-head"><div><h3 data-pair-heading="${pair.id}">${escape(pair.title||`比較セット ${index+1}`)}</h3><div class="sub" data-ready="${complete}">${complete?`PDF ${pageNumber}ページ目`:'写真が揃うとPDFに追加'}</div></div><div class="button-row"><button class="btn sm" data-move="${pair.id}" data-dir="-1" ${index===0?'disabled':''} aria-label="前へ移動">↑</button><button class="btn sm" data-move="${pair.id}" data-dir="1" ${index===state.pairs.length-1?'disabled':''} aria-label="後へ移動">↓</button><button class="btn sm danger" data-remove="${pair.id}" aria-label="比較セットを削除">削除</button></div></div>
- <div class="pair-body"><div class="editor">${kindSelector(pair)}<label class="field"><span>このセットの作業名</span><input type="text" data-text="title" data-id="${pair.id}" maxlength="70" placeholder="例：エアコン洗浄前後" value="${escape(pair.title)}"></label>
- <div class="photo-inputs"><div class="photo-pick"><h4>BEFORE 写真</h4><label class="file-label">写真を選ぶ・変更<input data-file="before" data-id="${pair.id}" type="file" accept="image/*"></label><small>${pair.before?'写真を設定済み':'未設定'}</small></div><div class="photo-pick"><h4>AFTER 写真</h4><label class="file-label">写真を選ぶ・変更<input data-file="after" data-id="${pair.id}" type="file" accept="image/*"></label><small>${pair.after?'写真を設定済み':'未設定'}</small></div></div>
- <div class="tabs" role="group" aria-label="比較表示形式">${[['lr','左右'],['tb','上下'],['slider','スライダー']].map(([v,text])=>`<button class="tab" data-mode="${v}" data-id="${pair.id}" aria-pressed="${pair.mode===v}">${text}</button>`).join('')}</div>
- <label class="switch-line tool-toggle"><input data-labels="${pair.id}" type="checkbox" ${pair.labels?'checked':''}><span class="toggle-track" aria-hidden="true"></span>BEFORE / AFTER の文字を表示</label>
- <label class="field"><span>この比較セットへのコメント（PDFにも表示）</span><textarea data-text="comment" data-id="${pair.id}" maxlength="250" placeholder="例：清掃前の汚れを除去し、仕上がりを確認しました。">${escape(pair.comment)}</textarea></label><div class="helper">写真ごとではなく、比較セットごとにコメントを保存します。</div></div>
- <div class="preview-col"><div class="preview-head"><strong>プレビュー</strong><small>PDFは常に上下配置</small></div>${preview(pair)}<div class="adjustments">${adjustHtml(pair,'before')}${adjustHtml(pair,'after')}</div><div class="pair-foot"><span class="hint">位置調整はPDFにも反映されます。</span><button class="btn sm soft" data-export-image="${pair.id}">比較画像を保存</button></div></div></div></article>`}
-function updateOutputControls(){
- const busy=pdfWorking||Boolean(photoTask),ready=state.pairs.some(isReady);
- $('photoEditor').inert=busy;
- $('createPdf').disabled=busy||!ready;$('sharePdf').disabled=busy||!ready;
+
+function photoSlot(pair, side) {
+ const src = pair[side];
+ const label = photoNames[side];
+ const english = side === 'photo' ? '' : side.toUpperCase();
+ return `<label class="file-label photo-slot" data-photo="${side}">
+  <span class="photo-slot-title">${label}${english ? `<small>${english}</small>` : ''}</span>
+  <span class="photo-slot-area">${src ? `<img class="photo" alt="" src="${escape(src)}">` : '<span class="photo-plus" aria-hidden="true">＋</span>'}</span>
+  <span class="photo-slot-action">${src ? '写真を変更' : '写真を選ぶ'}</span>
+  <input data-file="${side}" data-id="${escape(pair.id)}" type="file" accept="image/*,.heic,.heif" aria-label="${label}を${src ? '変更' : '選ぶ'}">
+ </label>`;
 }
-function renderPairs(){
- $('pairs').innerHTML=state.pairs.map(pairMarkup).join('');
- $('pairCount').textContent=state.pairs.length+'項目';
- const ready=state.pairs.filter(isReady).length;
- $('photoCount').textContent=ready+'件 完成';$('photoCount').dataset.ready=String(ready>0);
+
+function previewPhoto(pair, side) {
+ return `<img class="preview-photo" draggable="false" alt="${photoNames[side]}" src="${escape(pair[side])}" style="transform:${transform(pair[side + 'Adj'])}">`;
+}
+
+function comparisonLabel(text, right = false) {
+ return `<span class="label${right ? ' slider-label-right' : ''}">${text}</span>`;
+}
+
+function preview(pair) {
+ if (isSingle(pair)) {
+  return `<div class="compare single"><div class="pane" data-preview-photo="photo">${previewPhoto(pair, 'photo')}</div></div>`;
+ }
+ const beforeLabel = pair.labels ? comparisonLabel('BEFORE') : '';
+ const afterLabel = pair.labels ? comparisonLabel('AFTER', pair.mode === 'slider') : '';
+ if (pair.mode === 'slider') {
+  const id = escape(pair.id);
+  return `<div class="compare slider">
+   <div class="slider-surface" data-slide-surface="${id}">
+    <div class="slider-layer" data-preview-photo="before">${previewPhoto(pair, 'before')}${beforeLabel}</div>
+    <div class="slider-layer after" data-preview-photo="after" style="clip-path:inset(0 0 0 ${pair.slider}%)">${previewPhoto(pair, 'after')}${afterLabel}</div>
+    <div class="divider-line" style="left:${pair.slider}%"></div>
+    <div class="handle" style="left:${pair.slider}%" aria-hidden="true">↔</div>
+   </div>
+  </div>
+  <div class="slider-row"><label>比較位置 <input data-slider="${id}" type="range" min="0" max="100" value="${pair.slider}"> <span data-slider-value>${pair.slider}%</span></label></div>`;
+ }
+ return `<div class="compare ${pair.mode}">
+  <div class="pane" data-preview-photo="before">${previewPhoto(pair, 'before')}${beforeLabel}</div>
+  <div class="pane" data-preview-photo="after">${previewPhoto(pair, 'after')}${afterLabel}</div>
+ </div>`;
+}
+
+function adjustHtml(pair, side) {
+ const id = escape(pair.id);
+ const adj = pair[side + 'Adj'];
+ const sliders = [['zoom', '拡大', 1, 3, .01], ['x', '左右', -55, 55, 1], ['y', '上下', -55, 55, 1]];
+ return `<div class="adjust"><b>${photoNames[side]}</b>
+  ${sliders.map(([key, text, min, max, step]) => `<label>${text}<input aria-label="${photoNames[side]}の${text}" data-adjust="${id}" data-side="${side}" data-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${adj[key]}"></label>`).join('')}
+  <button class="btn soft full" data-reset-adj="${id}" data-side="${side}">位置を戻す</button>
+ </div>`;
+}
+
+function comparisonSettings(pair, open) {
+ const id = escape(pair.id);
+ const single = isSingle(pair);
+ return `<details class="disclosure item-details" data-panel="comparison" ${open ? 'open' : ''}>
+  <summary>${single ? '写真の位置を調整' : '比較の並び・写真の位置を調整'}</summary>
+  <div class="disclosure-body">
+   ${single ? '' : `<div class="tabs" role="group" aria-label="比較画像の並び方">${[['lr','左右'],['tb','上下'],['slider','スライダー']].map(([mode, text]) =>
+    `<button class="tab" data-mode="${mode}" data-id="${id}" aria-pressed="${pair.mode === mode}">${text}</button>`).join('')}</div>`}
+   <div class="preview-frame">${open ? preview(pair) : ''}</div>
+   ${single ? '' : `<label class="switch-line tool-toggle"><input data-labels="${id}" type="checkbox" ${pair.labels ? 'checked' : ''}><span class="toggle-track" aria-hidden="true"></span>BEFORE / AFTER の文字を表示</label>`}
+   <div class="adjustments ${single ? 'single' : ''}">${(single ? ['photo'] : ['before', 'after']).map(side => adjustHtml(pair, side)).join('')}</div>
+   <p class="hint">${single ? '位置調整はPDFにも反映されます。' : '比較画像は選んだ並び方で保存されます。PDFは上下に並び、写真の位置調整が反映されます。'}</p>
+  </div>
+ </details>`;
+}
+
+function pairMarkup(pair, index, openPanels = new Set()) {
+ const id = escape(pair.id);
+ const complete = isReady(pair);
+ const single = isSingle(pair);
+ const pageNumber = state.pairs.slice(0, index + 1).filter(isReady).length;
+ let status = single ? '写真を1枚選択' : '写真を2枚選択';
+ if (complete) status = `PDF ${pageNumber}ページ目`;
+ else if (pair.before || pair.after) status = pair.before ? '作業後の写真が未選択' : '作業前の写真が未選択';
+ return `<article class="pair-card" data-pair="${id}">
+  <div class="item-head">
+   <div><h3 tabindex="-1" data-pair-heading>${escape(itemTitle(pair, index))}</h3><p class="item-status" data-ready="${complete}">${status}</p></div>
+   <details class="item-menu" data-panel="operations" ${openPanels.has('operations') ? 'open' : ''}>
+    <summary aria-label="項目の操作">⋯</summary>
+    <div class="item-menu-panel">
+     <label class="field"><span>写真の種類</span><select data-kind data-id="${id}">
+      <option value="pair" ${single ? '' : 'selected'}>比較写真（2枚）</option>
+      <option value="single" ${single ? 'selected' : ''}>単体写真（1枚）</option>
+     </select></label>
+     ${state.pairs.length > 1 ? `<div class="button-row">
+      <button class="btn" data-move="${id}" data-dir="-1" ${index === 0 ? 'disabled' : ''}>上へ</button>
+      <button class="btn" data-move="${id}" data-dir="1" ${index === state.pairs.length - 1 ? 'disabled' : ''}>下へ</button>
+     </div>` : ''}
+     <button class="btn danger full" data-remove="${id}">この項目を削除</button>
+    </div>
+   </details>
+  </div>
+  <div class="photo-inputs ${single ? 'single' : ''}">${(single ? ['photo'] : ['before', 'after']).map(side => photoSlot(pair, side)).join('')}</div>
+  ${complete && !single ? `<div class="button-row pair-actions"><button class="btn soft" data-swap="${id}">前後を入れ替え</button><button class="btn soft" data-export-image="${id}">比較画像を保存</button></div>` : ''}
+  <details class="disclosure item-details" data-panel="comment" ${openPanels.has('comment') ? 'open' : ''}>
+   <summary>${pair.title || pair.comment ? '作業名・コメントを編集' : '作業名・コメントを追加'}</summary>
+   <div class="disclosure-body">
+    <label class="field"><span>${single ? '写真のタイトル' : '作業名'}</span><input type="text" data-text="title" data-id="${id}" maxlength="70" placeholder="${single ? '例：取付完了写真' : '例：ドライブレコーダー取付'}" value="${escape(pair.title)}"></label>
+    <label class="field"><span>コメント（PDFにも表示）</span><textarea data-text="comment" data-id="${id}" maxlength="250" placeholder="写真についての説明を入力">${escape(pair.comment)}</textarea></label>
+   </div>
+  </details>
+  ${complete ? comparisonSettings(pair, openPanels.has('comparison')) : ''}
+ </article>`;
+}
+
+function updateOutputControls() {
+ const busy = pdfWorking || Boolean(photoTask);
+ const ready = state.pairs.filter(isReady).length;
+ const incomplete = state.pairs.length - ready;
+ $('photoEditor').inert = busy;
+ $('createPdf').disabled = busy || !ready;
+ $('openPdfPreview').disabled = busy || !ready;
+ const status = $('footerStatus');
+ const message = ready ? `PDF ${ready}ページ${incomplete ? `・未完成 ${incomplete}項目` : ''}` : '写真を選ぶとPDFを作れます';
+ if (status.textContent !== message) status.textContent = message;
+ status.dataset.tone = ready && incomplete ? 'warning' : '';
+}
+
+function expandedPanels(card) {
+ return new Set([...card.querySelectorAll('details[open]')].map(detail => detail.dataset.panel));
+}
+
+function renderPairs() {
+ const panels = new Map([...$('pairs').children].map(card => [card.dataset.pair, expandedPanels(card)]));
+ $('pairs').innerHTML = state.pairs.map((pair, index) => pairMarkup(pair, index, panels.get(pair.id))).join('');
  updateOutputControls();
 }
-function updatePreview(id){const p=getPair(id);if(!p)return;const el=document.querySelector(`[data-pair="${CSS.escape(id)}"]`);if(!el)return;const box=el.querySelector('.preview-frame');if(box){const next=document.createElement('div');next.innerHTML=preview(p);box.replaceWith(next.firstElementChild)}}
-function positionSlider(p){const el=document.querySelector(`[data-pair="${CSS.escape(p.id)}"]`);if(!el)return;const after=el.querySelector('.slider-layer.after');const line=el.querySelector('.divider-line');const handle=el.querySelector('.handle');const value=el.querySelector(`[data-slider-value="${CSS.escape(p.id)}"]`);if(after)after.style.clipPath=`inset(0 0 0 ${p.slider}%)`;if(line)line.style.left=p.slider+'%';if(handle)handle.style.left=p.slider+'%';if(value)value.textContent=p.slider+'%'}
-function updateTransform(p,side){const el=document.querySelector(`[data-pair="${CSS.escape(p.id)}"] [data-photo="${side}"] img`);if(el)el.style.transform=transform(p[side+'Adj'])}
-function addPhotoItem(item,message){
- if(state.pairs.length>=30){toast('写真は30項目まで追加できます');return}
- state.pairs.push(item);renderPairs();saveSoon();toast(message,'success');
- requestAnimationFrame(()=>document.querySelectorAll('.pair-card')[state.pairs.length-1]?.scrollIntoView({
-  behavior:reduceMotion.matches?'auto':'smooth',block:'center'
- }));
+
+function renderItem(pair) {
+ const card = getCard(pair.id);
+ card.outerHTML = pairMarkup(pair, state.pairs.indexOf(pair), expandedPanels(card));
+ // A newly completed item can change page numbers for the items after it.
+ state.pairs.filter(isReady).forEach((item, index) => {
+  const status = getCard(item.id).querySelector('.item-status');
+  status.textContent = `PDF ${index + 1}ページ目`;
+ });
+ updateOutputControls();
 }
-function setSlideFromPointer(e){const surface=e.target.closest('[data-slide-surface]');if(!surface)return;const p=getPair(surface.dataset.slideSurface);if(!p)return;const rect=surface.getBoundingClientRect();p.slider=Math.round(clamp((e.clientX-rect.left)/rect.width*100,0,100));positionSlider(p);const input=document.querySelector(`[data-slider="${CSS.escape(p.id)}"]`);if(input)input.value=p.slider;saveSoon()}
-$('pairs').addEventListener('pointerdown',e=>{const el=e.target.closest('[data-slide-surface]');if(!el)return;el.setPointerCapture?.(e.pointerId);setSlideFromPointer(e)});
-$('pairs').addEventListener('pointermove',e=>{if(e.buttons===1&&e.target.closest('[data-slide-surface]'))setSlideFromPointer(e)});
-$('pairs').addEventListener('input',e=>{const t=e.target,p=getPair(t.dataset.id||t.dataset.adjust||t.dataset.slider||t.dataset.labels);if(!p)return;
- if(t.dataset.text){p[t.dataset.text]=t.value;if(t.dataset.text==='title'){const heading=document.querySelector(`[data-pair-heading="${CSS.escape(p.id)}"]`);if(heading)heading.textContent=p.title||(isSingle(p)?`写真 ${state.pairs.indexOf(p)+1}`:`比較セット ${state.pairs.indexOf(p)+1}`)}saveSoon();return}
- if(t.dataset.adjust){p[t.dataset.side+'Adj'][t.dataset.key]=Number(t.value);updateTransform(p,t.dataset.side);saveSoon();return}
- if(t.dataset.slider){p.slider=Number(t.value);positionSlider(p);saveSoon()}
+
+function updatePreview(pair) {
+ const frame = getCard(pair.id).querySelector('.preview-frame');
+ if (frame?.closest('details').open) frame.innerHTML = preview(pair);
+}
+
+function positionSlider(pair) {
+ const card = getCard(pair.id);
+ card.querySelector('.slider-layer.after').style.clipPath = `inset(0 0 0 ${pair.slider}%)`;
+ card.querySelector('.divider-line').style.left = pair.slider + '%';
+ card.querySelector('.handle').style.left = pair.slider + '%';
+ card.querySelector('[data-slider-value]').textContent = pair.slider + '%';
+}
+
+function updateTransform(pair, side) {
+ const image = getCard(pair.id).querySelector(`[data-preview-photo="${side}"] img`);
+ if (image) image.style.transform = transform(pair[side + 'Adj']);
+}
+
+function addPhotoItem(item) {
+ if (state.pairs.length >= 30) {
+  toast('写真は30項目まで追加できます');
+  return;
+ }
+ const first = state.pairs[0];
+ if (state.pairs.length === 1 && item.kind !== first.kind && !hasPhoto(first) && !first.title && !first.comment) {
+  state.pairs[0] = item;
+ } else {
+  state.pairs.push(item);
+ }
+ renderPairs();
+ saveSoon();
+ const heading = getCard(item.id).querySelector('[data-pair-heading]');
+ heading.focus({preventScroll:true});
+ heading.scrollIntoView({behavior:reduceMotion.matches ? 'auto' : 'smooth', block:'start'});
+}
+
+function setSlideFromPointer(e, surface) {
+ const pair = getPair(surface.dataset.slideSurface);
+ const rect = surface.getBoundingClientRect();
+ pair.slider = Math.round(clamp((e.clientX - rect.left) / rect.width * 100, 0, 100));
+ getCard(pair.id).querySelector('[data-slider]').value = pair.slider;
+ positionSlider(pair);
+ saveSoon();
+}
+
+$('pairs').addEventListener('toggle', e => {
+ if (e.target.dataset.panel !== 'comparison') return;
+ const frame = e.target.querySelector('.preview-frame');
+ if (e.target.open) updatePreview(getPair(e.target.closest('[data-pair]').dataset.pair));
+ else frame.replaceChildren();
+}, true);
+
+$('pairs').addEventListener('pointerdown', e => {
+ const surface = e.target.closest('[data-slide-surface]');
+ if (!surface || e.button !== 0) return;
+ surface.setPointerCapture?.(e.pointerId);
+ setSlideFromPointer(e, surface);
 });
-$('pairs').addEventListener('change',async e=>{const t=e.target,p=getPair(t.dataset.id||t.dataset.labels);if(!p||pdfWorking||photoTask)return;
- if(t.dataset.labels){p.labels=t.checked;updatePreview(p.id);saveSoon();return}
- if(!t.dataset.file||!t.files?.[0])return;
- const file=t.files[0],picker=t.closest('.file-label');
- t.value='';picker.setAttribute('aria-busy','true');setStatus('写真を読み込み中…','working');
- photoTask=(async()=>{
-  try{
-   p[t.dataset.file]=await imageToJpeg(file);
-   renderPairs();saveSoon();toast('写真を読み込みました','success');
-  }catch(error){
-   console.error(error);setStatus('写真を読み込めませんでした','error');toast('この画像を読み込めませんでした','error');
+$('pairs').addEventListener('pointermove', e => {
+ const surface = e.target.closest('[data-slide-surface]');
+ if (surface?.hasPointerCapture(e.pointerId)) setSlideFromPointer(e, surface);
+});
+
+$('pairs').addEventListener('input', e => {
+ const input = e.target;
+ const pair = getPair(input.dataset.id || input.dataset.adjust || input.dataset.slider);
+ if (!pair) return;
+ if (input.dataset.text) {
+  pair[input.dataset.text] = input.value;
+  const card = getCard(pair.id);
+  card.querySelector('[data-pair-heading]').textContent = itemTitle(pair, state.pairs.indexOf(pair));
+  card.querySelector('[data-panel="comment"] summary').textContent = pair.title || pair.comment ? '作業名・コメントを編集' : '作業名・コメントを追加';
+ } else if (input.dataset.adjust) {
+  const { side, key } = input.dataset;
+  pair[side + 'Adj'][key] = Number(input.value);
+  updateTransform(pair, side);
+ } else if (input.dataset.slider) {
+  pair.slider = Number(input.value);
+  positionSlider(pair);
+ } else {
+  return;
+ }
+ saveSoon();
+});
+
+$('pairs').addEventListener('change', async e => {
+ const input = e.target;
+ const pair = getPair(input.dataset.id || input.dataset.labels);
+ if (!pair || pdfWorking || photoTask) return;
+ if (input.hasAttribute('data-kind')) {
+  if (input.value === pair.kind) return;
+  if (hasPhoto(pair) && !confirm('写真の種類を変更すると、この項目の写真を選び直す必要があります。変更しますか？')) {
+   input.value = pair.kind;
+   return;
   }
- })();
+  const replacement = input.value === 'single' ? newSingle() : newPair();
+  Object.assign(replacement, {id:pair.id, title:pair.title, comment:pair.comment});
+  state.pairs[state.pairs.indexOf(pair)] = replacement;
+  input.closest('details').open = false;
+  renderItem(replacement);
+  getCard(pair.id).querySelector('[data-pair-heading]').focus({preventScroll:true});
+  saveSoon();
+  return;
+ }
+ if (input.dataset.labels) {
+  pair.labels = input.checked;
+  updatePreview(pair);
+  saveSoon();
+  return;
+ }
+ if (!input.dataset.file || !input.files?.[0]) return;
+ const file = input.files[0];
+ const slot = input.closest('.file-label');
+ input.value = '';
+ slot.setAttribute('aria-busy', 'true');
+ setStatus('写真を読み込み中…', 'working');
+ photoTask = imageToJpeg(file);
  updateOutputControls();
- try{await photoTask}finally{photoTask=null;picker.removeAttribute('aria-busy');updateOutputControls()}
-});
-$('pairs').addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;const id=t.dataset.id||t.dataset.move||t.dataset.remove||t.dataset.resetAdj||t.dataset.exportImage,p=getPair(id);if(!p)return;
- if(t.dataset.kind){if(t.dataset.kind==='single'&&!isSingle(p)){p.kind='single';p.photo=p.photo||'';p.photoAdj=p.photoAdj||emptyAdj();renderPairs();saveSoon()}else if(t.dataset.kind==='pair'&&isSingle(p)){p.kind='pair';p.before=p.before||'';p.after=p.after||'';p.beforeAdj=p.beforeAdj||emptyAdj();p.afterAdj=p.afterAdj||emptyAdj();p.mode=p.mode||'lr';renderPairs();saveSoon()}}
- else if(t.dataset.mode){p.mode=t.dataset.mode;renderPairs();saveSoon()}
- else if(t.dataset.remove){if(!confirm('この比較セットを削除しますか？'))return;state.pairs=state.pairs.filter(x=>x.id!==id);if(!state.pairs.length)state.pairs=[newPair()];renderPairs();saveSoon()}
- else if(t.dataset.move){const index=state.pairs.indexOf(p),dest=index+Number(t.dataset.dir);if(dest<0||dest>=state.pairs.length)return;state.pairs.splice(index,1);state.pairs.splice(dest,0,p);renderPairs();saveSoon()}
- else if(t.dataset.resetAdj){p[t.dataset.side+'Adj']=emptyAdj();renderPairs();saveSoon()}
- else if(t.dataset.exportImage){
-  if(!p.before||!p.after){toast('BEFORE・AFTERの写真を2枚選んでください');return}
-  const label=t.textContent;t.disabled=true;t.setAttribute('aria-busy','true');t.textContent='画像を作成中…';
-  try{
-   const canvas=await comparisonCanvas(p),blob=await canvasToBlob(canvas,'image/jpeg',.92);
-   downloadBlob(blob,`${safeName(p.title||'比較セット')}.jpg`);toast('比較画像を保存しました','success');
-  }catch(err){console.error(err);toast('画像を保存できませんでした','error')}
-  finally{t.disabled=false;t.removeAttribute('aria-busy');t.textContent=label}
+ try {
+  pair[input.dataset.file] = await photoTask;
+  renderItem(pair);
+  saveSoon();
+ } catch (error) {
+  console.error(error);
+  setStatus('写真を読み込めませんでした', 'error');
+  toast('写真を読み込めません。JPEGまたはPNGの写真を選んでください。', 'error');
+ } finally {
+  photoTask = null;
+  slot.removeAttribute('aria-busy');
+  updateOutputControls();
  }
 });
-for(const [id,key] of Object.entries({docTitle:'title',workDate:'date',companyName:'company',staffName:'staff',customerName:'customer',docNote:'note'}))$(id).addEventListener('input',e=>{state[key]=e.target.value;if(key==='company'||key==='staff')persistIdentity();saveSoon()});
-$('addPair').addEventListener('click',()=>addPhotoItem(newPair(),'比較セットを追加しました'));
-$('addSingle').addEventListener('click',()=>addPhotoItem(newSingle(),'単体写真を追加しました'));
-$('newDocument').addEventListener('click',()=>{if(!confirm('現在の入力と写真を消して、新しく作成しますか？'))return;Object.assign(state,{title:'作業前後のご報告',date:'',customer:'',note:'',pairs:[newPair()]});hydrateForm();renderPairs();saveSoon();toast('新しく作成しました')});
+
+$('pairs').addEventListener('click', async e => {
+ const button = e.target.closest('button');
+ if (!button) return;
+ const { id, move, remove, resetAdj, exportImage, swap, mode, side } = button.dataset;
+ const pair = getPair(id || move || remove || resetAdj || exportImage || swap);
+ if (!pair) return;
+ const card = getCard(pair.id);
+ if (mode) {
+  pair.mode = mode;
+  card.querySelectorAll('[data-mode]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
+  updatePreview(pair);
+ } else if (swap) {
+  [pair.before, pair.after] = [pair.after, pair.before];
+  [pair.beforeAdj, pair.afterAdj] = [pair.afterAdj, pair.beforeAdj];
+  renderItem(pair);
+  getCard(pair.id).querySelector('[data-swap]').focus({preventScroll:true});
+ } else if (remove) {
+  const index = state.pairs.indexOf(pair);
+  if (!confirm(`「${itemTitle(pair, index)}」を削除しますか？`)) return;
+  state.pairs.splice(index, 1);
+  if (!state.pairs.length) state.pairs.push(newPair());
+  renderPairs();
+  const next = state.pairs[Math.min(index, state.pairs.length - 1)];
+  getCard(next.id).querySelector('[data-pair-heading]').focus();
+ } else if (move) {
+  const index = state.pairs.indexOf(pair);
+  const destination = index + Number(button.dataset.dir);
+  if (destination < 0 || destination >= state.pairs.length) return;
+  state.pairs.splice(index, 1);
+  state.pairs.splice(destination, 0, pair);
+  card.querySelector('.item-menu').open = false;
+  renderPairs();
+  getCard(pair.id).querySelector('[data-pair-heading]').focus();
+ } else if (resetAdj) {
+  pair[side + 'Adj'] = emptyAdj();
+  for (const input of card.querySelectorAll(`input[data-side="${side}"][data-key]`)) {
+   input.value = pair[side + 'Adj'][input.dataset.key];
+  }
+  updateTransform(pair, side);
+ } else if (exportImage) {
+  if (!isReady(pair) || isSingle(pair)) return;
+  const comparison = {...pair, beforeAdj:{...pair.beforeAdj}, afterAdj:{...pair.afterAdj}};
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  button.textContent = '画像を作成中…';
+  try {
+   const canvas = await comparisonCanvas(comparison);
+   try {
+    const blob = await canvasToBlob(canvas, 'image/jpeg', .92);
+    downloadBlob(blob, `${safeName(comparison.title || '比較写真')}.jpg`);
+   } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+   }
+   toast('比較画像を保存しました', 'success');
+  } catch (error) {
+   console.error(error);
+   toast('画像を保存できませんでした', 'error');
+  } finally {
+   button.disabled = false;
+   button.removeAttribute('aria-busy');
+   button.textContent = '比較画像を保存';
+  }
+  return;
+ } else {
+  return;
+ }
+ saveSoon();
+});
+
+document.addEventListener('click', e => {
+ for (const menu of $('pairs').querySelectorAll('.item-menu[open]')) {
+  if (!menu.contains(e.target)) menu.open = false;
+ }
+});
+
+for (const [id, key] of Object.entries({docTitle:'title',workDate:'date',companyName:'company',staffName:'staff',customerName:'customer',docNote:'note'})) {
+ $(id).addEventListener('input', e => {
+  state[key] = e.target.value;
+  saveSoon();
+ });
+}
+$('addPair').addEventListener('click', () => addPhotoItem(newPair()));
+$('addSingle').addEventListener('click', () => addPhotoItem(newSingle()));
+$('newDocument').addEventListener('click', () => {
+ if (!confirm('現在の入力と写真を消して、新しく作成しますか？')) return;
+ Object.assign(state, {title:'作業前後のご報告', date:'', customer:'', note:'', pairs:[newPair()]});
+ $('reportDetails').open = false;
+ hydrateForm();
+ renderPairs();
+ saveSoon();
+ getCard(state.pairs[0].id).querySelector('[data-pair-heading]').focus();
+ toast('新しく作成しました');
+});
 
 function imageToJpeg(file){return new Promise((resolve,reject)=>{if(!file.type.startsWith('image/')&&!/\.hei[cf]$/i.test(file.name)){reject(Error('画像ファイルではありません'));return}const url=URL.createObjectURL(file),img=new Image;img.onload=()=>{try{const limit=2100,factor=Math.min(1,limit/Math.max(img.naturalWidth,img.naturalHeight));const w=Math.max(1,Math.round(img.naturalWidth*factor)),h=Math.max(1,Math.round(img.naturalHeight*factor));const can=document.createElement('canvas');can.width=w;can.height=h;const ctx=can.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);const result=can.toDataURL('image/jpeg',.86);resolve(result)}catch(err){reject(err)}finally{URL.revokeObjectURL(url)}};img.onerror=()=>{URL.revokeObjectURL(url);reject(Error('画像の読み込みに失敗'))};img.src=url})}
 function loadImage(data){return new Promise((resolve,reject)=>{if(!data){reject(Error('写真がありません'));return}const img=new Image;img.onload=()=>resolve(img);img.onerror=()=>reject(Error('写真の読み込みに失敗'));img.src=data})}
@@ -212,33 +520,105 @@ async function comparisonCanvas(pair){const c=document.createElement('canvas');c
  else{const w=c.width-m*2,h=areaH;normalizeCanvasImage(x,b,m,areaY,w,h,pair.beforeAdj);x.save();x.beginPath();x.rect(m+w*pair.slider/100,areaY,w*(100-pair.slider)/100,h);x.clip();drawImageCrop(x,a,m,areaY,w,h,pair.afterAdj);x.restore();x.fillStyle='white';x.fillRect(m+w*pair.slider/100-2,areaY,4,h);if(pair.labels){x.fillStyle='#1e3153c9';x.fillRect(m+12,areaY+12,165,40);x.fillRect(m+w-177,areaY+12,165,40);x.fillStyle='white';x.font='700 24px sans-serif';x.fillText('BEFORE',m+22,areaY+40);x.fillText('AFTER',m+w-164,areaY+40)}}
  return c}
 function normalizeContainedImage(ctx,img,x,y,w,h,adj){ctx.save();roundedRect(ctx,x,y,w,h,12);ctx.clip();ctx.fillStyle='#eaf0f9';ctx.fillRect(x,y,w,h);const z=clamp(adj?.zoom??1,1,3),ratio=Math.min(w/img.width,h/img.height)*z,iw=img.width*ratio,ih=img.height*ratio;ctx.drawImage(img,x+(w-iw)/2+w*clamp(adj?.x??0,-55,55)/100,y+(h-ih)/2+h*clamp(adj?.y??0,-55,55)/100,iw,ih);ctx.restore()}
-async function pageCanvas(pair,index,count){const c=document.createElement('canvas');c.width=1240;c.height=1754;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);const ink='#21314b',muted='#60728b',primary='#325eb3',M=75,W=c.width-M*2;
- ctx.fillStyle=primary;ctx.fillRect(M,65,64,7);
- ctx.fillStyle=ink;fitText(ctx,state.title||'作業前後のご報告',W-175,45,28);ctx.fillText(state.title||'作業前後のご報告',M,126);
- ctx.font='600 26px sans-serif';ctx.fillStyle=muted;ctx.textAlign='right';ctx.fillText(`${index+1} / ${count}`,c.width-M,124);ctx.textAlign='left';
- ctx.fillStyle='#e0e7f1';ctx.fillRect(M,161,W,2);
- const date=state.date?state.date.replaceAll('-','/'):'';
- ctx.fillStyle=muted;ctx.font='26px sans-serif';const info=[state.customer&&`お客様：${state.customer}`,date&&`施工日：${date}`,state.company&&`会社名：${state.company}`,state.staff&&`名前：${state.staff}`].filter(Boolean);
- let my=205;for(let i=0;i<info.length;i++){const col=i%2,row=Math.floor(i/2);const tx=M+col*555,ty=my+row*38;ctx.fillText(truncateWidth(ctx,info[i],490),tx,ty)}
- const pTitle=pair.title||(isSingle(pair)?`写真 ${index+1}`:`比較セット ${index+1}`);ctx.fillStyle=ink;fitText(ctx,pTitle,W,34,26);ctx.fillText(pTitle,M,314);
- const top1=359,ph=490,gap=90,top2=top1+ph+gap;
- if(isSingle(pair)){
-  const photo=await loadImage(pair.photo);
-  ctx.fillStyle='#eff3f9';roundedRect(ctx,M,355,W,1040,13);ctx.fill();
-  normalizeContainedImage(ctx,photo,M,355,W,1040,pair.photoAdj||emptyAdj());
-  const comment=(pair.comment||'').trim(),globalComment=index===0?(state.note||'').trim():'';
-  const notes=[comment,globalComment?'全体メモ：'+globalComment:''].filter(Boolean).join('\n');
-  if(notes){ctx.fillStyle='#f2f5fb';roundedRect(ctx,M,1480,W,180,12);ctx.fill();ctx.fillStyle=primary;ctx.font='bold 26px sans-serif';ctx.fillText('写真コメント',M+22,1517);ctx.fillStyle=ink;ctx.font='24px sans-serif';drawTextLines(ctx,wrapLines(ctx,notes,W-48,4),M+22,1556,30)}
-  return c;
+function pageNotes(ctx, pair, firstPage, width) {
+ ctx.font = '24px sans-serif';
+ return [
+  { title:isSingle(pair) ? '写真コメント' : 'コメント', text:pair.comment.trim(), maxLines:8 },
+  { title:'全体メモ', text:firstPage ? state.note.trim() : '', maxLines:5 }
+ ].filter(note => note.text).map(note => {
+  const lines = wrapLines(ctx, note.text, width - 44, note.maxLines);
+  return {title:note.title, lines, height:61 + lines.length * 29};
+ });
+}
+
+function drawPageNotes(ctx, notes, x, y, width) {
+ for (const note of notes) {
+  ctx.fillStyle = '#f2f5fb';
+  roundedRect(ctx, x, y, width, note.height, 12);
+  ctx.fill();
+  ctx.fillStyle = '#325eb3';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText(note.title, x + 22, y + 36);
+  ctx.fillStyle = '#21314b';
+  ctx.font = '24px sans-serif';
+  drawTextLines(ctx, note.lines, x + 22, y + 69, 29);
+  y += note.height + 12;
  }
- const before=await loadImage(pair.before),after=await loadImage(pair.after);
- function frame(img,adj,y,tag){ctx.fillStyle='#eff3f9';roundedRect(ctx,M,y,W,ph,13);ctx.fill();normalizeCanvasImage(ctx,img,M,y,W,ph,adj);if(pair.labels){ctx.fillStyle='#1c3156e9';roundedRect(ctx,M+12,y+12,210,52,8);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 28px sans-serif';ctx.fillText(tag,M+30,y+47)}}
- frame(before,pair.beforeAdj,top1,'BEFORE');frame(after,pair.afterAdj,top2,'AFTER');
- const comment=(pair.comment||'').trim(),globalComment=index===0?(state.note||'').trim():'';
- const text=[comment,globalComment?'全体メモ：'+globalComment:''].filter(Boolean).join('\n');
- if(text){ctx.fillStyle='#f2f5fb';roundedRect(ctx,M,1497,W,164,12);ctx.fill();ctx.fillStyle=primary;ctx.font='bold 26px sans-serif';ctx.fillText('コメント',M+22,1532);ctx.fillStyle=ink;let fontSize=26,lines=[];for(;fontSize>=20;fontSize--){ctx.font=fontSize+'px sans-serif';lines=wrapLines(ctx,text,W-46);if(lines.length<=(fontSize>=25?4:5))break}const maxLines=fontSize>=25?4:5;if(lines.length>maxLines)lines=wrapLines(ctx,text,W-46,maxLines);drawTextLines(ctx,lines,M+22,1559,lines.length<=4?28:24)}
- ctx.fillStyle='#d9e1ed';ctx.fillRect(M,1696,W,1);ctx.fillStyle=muted;ctx.font='20px sans-serif';ctx.fillText('作業前後の写真記録',M,1721);
- return c}
+}
+
+async function pageCanvas(pair, index, count) {
+ const canvas = document.createElement('canvas');
+ canvas.width = 1240;
+ canvas.height = 1754;
+ const ctx = canvas.getContext('2d');
+ const ink = '#21314b', muted = '#60728b', margin = 75, width = canvas.width - margin * 2;
+ ctx.fillStyle = '#fff';
+ ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+ const title = state.title || '作業前後のご報告';
+ ctx.fillStyle = ink;
+ fitText(ctx, title, width - 175, 45, 28);
+ ctx.fillText(truncateWidth(ctx, title, width - 175), margin, 126);
+ ctx.font = '600 26px sans-serif';
+ ctx.fillStyle = muted;
+ ctx.textAlign = 'right';
+ ctx.fillText(`${index + 1} / ${count}`, canvas.width - margin, 124);
+ ctx.textAlign = 'left';
+ ctx.fillStyle = '#e0e7f1';
+ ctx.fillRect(margin, 161, width, 2);
+
+ const info = [
+  state.customer && `お客様：${state.customer}`,
+  state.date && `施工日：${state.date.replaceAll('-', '/')}`,
+  state.company && `会社名：${state.company}`,
+  state.staff && `名前：${state.staff}`
+ ].filter(Boolean);
+ ctx.fillStyle = muted;
+ ctx.font = '26px sans-serif';
+ for (const [position, value] of info.entries()) {
+  const column = position % 2, row = Math.floor(position / 2);
+  ctx.fillText(truncateWidth(ctx, value, 520), margin + column * 555, 205 + row * 38);
+ }
+
+ const titleForPhoto = itemTitle(pair, index);
+ ctx.fillStyle = ink;
+ fitText(ctx, titleForPhoto, width, 34, 26);
+ ctx.fillText(truncateWidth(ctx, titleForPhoto, width), margin, 314);
+
+ const notes = pageNotes(ctx, pair, index === 0, width);
+ const notesHeight = notes.reduce((sum, note) => sum + note.height, 0) + Math.max(0, notes.length - 1) * 12;
+ const notesTop = 1662 - notesHeight;
+ const photoTop = 359;
+ const photoBottom = Math.min(isSingle(pair) ? 1395 : 1429, notesTop - 28);
+ if (isSingle(pair)) {
+  const photo = await loadImage(pair.photo);
+  normalizeContainedImage(ctx, photo, margin, photoTop, width, photoBottom - photoTop, pair.photoAdj);
+ } else {
+  const before = await loadImage(pair.before), after = await loadImage(pair.after);
+  const gap = 90, height = (photoBottom - photoTop - gap) / 2;
+  for (const [image, adjustment, top, label] of [
+   [before, pair.beforeAdj, photoTop, 'BEFORE'],
+   [after, pair.afterAdj, photoTop + height + gap, 'AFTER']
+  ]) {
+   normalizeCanvasImage(ctx, image, margin, top, width, height, adjustment);
+   if (pair.labels) {
+    ctx.fillStyle = '#1c3156e9';
+    roundedRect(ctx, margin + 12, top + 12, 210, 52, 8);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText(label, margin + 30, top + 47);
+   }
+  }
+  ctx.fillStyle = '#d9e1ed';
+  ctx.fillRect(margin, 1696, width, 1);
+  ctx.fillStyle = muted;
+  ctx.font = '20px sans-serif';
+  ctx.fillText('作業前後の写真記録', margin, 1721);
+ }
+ drawPageNotes(ctx, notes, margin, notesTop, width);
+ return canvas;
+}
 // Create JPEG-image-only PDF pages. Japanese text is rasterized with the browser font,
 // so it displays correctly even on devices without a Japanese-capable PDF viewer font.
 async function pdfFromJpegs(blobs){const enc=new TextEncoder(),parts=[],offsets=[0];let length=0;const push=data=>{const b=typeof data==='string'?enc.encode(data):data;parts.push(b);length+=b.byteLength};const obj=(n,content)=>{offsets[n]=length;push(`${n} 0 obj\n${content}\nendobj\n`)};
@@ -247,50 +627,180 @@ async function pdfFromJpegs(blobs){const enc=new TextEncoder(),parts=[],offsets=
   const bytes=new Uint8Array(await blobs[i].arrayBuffer());offsets[img]=length;push(`${img} 0 obj\n<< /Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`);push(bytes);push('\nendstream\nendobj\n');
  }
  const xref=length,pagesCount=2+n*3;push(`xref\n0 ${pagesCount+1}\n0000000000 65535 f \n`);for(let i=1;i<=pagesCount;i++)push(String(offsets[i]).padStart(10,'0')+' 00000 n \n');push(`trailer\n<< /Size ${pagesCount+1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);return new Blob(parts,{type:'application/pdf'})}
-async function buildPdf(onProgress){
- const complete=state.pairs.filter(isReady),blobs=[];
- if(!complete.length)throw Error('掲載する写真がありません');
- for(const [index,pair] of complete.entries()){
-  setStatus(`PDFを作成中 ${index+1} / ${complete.length}ページ`);
-  await new Promise(resolve=>requestAnimationFrame(resolve));
-  const canvas=await pageCanvas(pair,index,complete.length);
-  try{blobs.push(await canvasToBlob(canvas,'image/jpeg',.88))}
-  finally{canvas.width=0;canvas.height=0}
-  onProgress(Math.floor(blobs.length*100/(complete.length+1)));
+async function buildPdf(pages, { beforePage, pageReady, isCurrent = () => true }) {
+ const blobs = [];
+ for (const [index, pair] of pages.entries()) {
+  beforePage(index);
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  if (!isCurrent()) return null;
+  const canvas = await pageCanvas(pair, index, pages.length);
+  try {
+   if (!isCurrent()) return null;
+   const image = await canvasToBlob(canvas, 'image/jpeg', .88);
+   if (!isCurrent()) return null;
+   blobs.push(image);
+   pageReady(image, index);
+  } finally {
+   canvas.width = 0;
+   canvas.height = 0;
+  }
  }
  return pdfFromJpegs(blobs);
 }
-async function outputPdf(share){
- if(pdfWorking||photoTask||!state.pairs.some(isReady))return;
- const control=$(share?'sharePdf':'createPdf'),label=control.textContent;
- let savedDraft=false;
- pdfWorking=true;updateOutputControls();
- control.setAttribute('aria-busy','true');control.textContent='PDFを作成中…';setStatus('PDFを作成中…');
- try{
-  await saveNow();savedDraft=true;
-  const blob=await buildPdf(percent=>{
-   control.dataset.taskProgress='';control.style.setProperty('--task-progress',percent+'%');
-   control.textContent='PDFを作成中… '+percent+'%';
-  });
-  const name=`${safeName(state.title)}_${state.date||new Date().toLocaleDateString('sv-SE')}.pdf`;
-  if(share&&navigator.share&&navigator.canShare){
-   const file=new File([blob],name,{type:'application/pdf'});
-   if(navigator.canShare({files:[file]})){
-    control.textContent='共有先を選択…';delete control.dataset.taskProgress;setStatus('共有先を選択…');
-    try{await navigator.share({files:[file],title:state.title||'ビフォーアフター報告書'});toast('PDFを共有しました','success');return}
-    catch(error){if(error.name==='AbortError')return}
+
+function pdfName() {
+ const date = state.date || new Date().toLocaleDateString('sv-SE');
+ return `${safeName(state.title)}_${date}.pdf`;
+}
+
+async function savePdf() {
+ if (pdfWorking || photoTask || pdfPreview) return;
+ const pages = state.pairs.filter(isReady);
+ if (!pages.length) return;
+ // Make omitted items visible before exporting a partial report.
+ if (pages.length !== state.pairs.length) {
+  await openPdfPreview();
+  return;
+ }
+ const button = $('createPdf');
+ const name = pdfName();
+ pdfWorking = true;
+ updateOutputControls();
+ button.setAttribute('aria-busy', 'true');
+ button.textContent = 'PDFを作成中…';
+ try {
+  const pdf = await buildPdf(pages, {
+   beforePage(index) {
+    $('footerStatus').textContent = `PDFを作成中 ${index + 1} / ${pages.length}ページ`;
+   },
+   pageReady(image, index) {
+    const percent = Math.floor((index + 1) * 100 / (pages.length + 1));
+    button.dataset.taskProgress = '';
+    button.style.setProperty('--task-progress', percent + '%');
    }
-  }
-  downloadBlob(blob,name);toast(`PDFを作成しました（${state.pairs.filter(isReady).length}ページ）`,'success');
- }catch(error){
-  console.error(error);toast(error.message||'PDFの作成に失敗しました','error');
- }finally{
-  pdfWorking=false;control.removeAttribute('aria-busy');delete control.dataset.taskProgress;
-  control.style.removeProperty('--task-progress');control.textContent=label;updateOutputControls();
-  setStatus(savedDraft?'下書き保存済み':'下書きを保存できませんでした',savedDraft?'success':'error');
+  });
+  downloadBlob(pdf, name);
+  toast(`PDFを作成しました（${pages.length}ページ）`, 'success');
+ } catch (error) {
+  console.error(error);
+  toast('PDFを作成できませんでした', 'error');
+ } finally {
+  pdfWorking = false;
+  button.removeAttribute('aria-busy');
+  delete button.dataset.taskProgress;
+  button.style.removeProperty('--task-progress');
+  button.textContent = 'PDFを保存';
+  updateOutputControls();
  }
 }
-$('createPdf').addEventListener('click',()=>outputPdf(false));$('sharePdf').addEventListener('click',()=>outputPdf(true));
+
+function renderPdfPreview(job) {
+ const image = $('pdfPreviewImage');
+ const url = job.images[job.index];
+ image.hidden = !url;
+ if (url) {
+  if (image.getAttribute('src') !== url) image.src = url;
+  image.alt = `PDF ${job.index + 1}ページ目`;
+ } else {
+  image.removeAttribute('src');
+ }
+ $('pdfPageNumber').textContent = `${job.index + 1} / ${job.count}`;
+ $('prevPdfPage').disabled = job.index === 0;
+ $('nextPdfPage').disabled = job.index + 1 >= job.images.length;
+ const scroller = image.parentElement;
+ if (scroller.dataset.page !== String(job.index)) {
+  scroller.scrollTop = 0;
+  scroller.dataset.page = job.index;
+ }
+}
+
+async function openPdfPreview() {
+ if (pdfPreview || pdfWorking || photoTask) return;
+ const pages = state.pairs.filter(isReady);
+ if (!pages.length) return;
+ const omitted = state.pairs.length - pages.length;
+ const job = {index:0, count:pages.length, images:[], file:null, name:pdfName()};
+ pdfPreview = job;
+ $('pdfOmitted').hidden = !omitted;
+ $('pdfOmitted').textContent = omitted ? `写真が揃った${pages.length}項目を掲載します（未完成 ${omitted}項目）。` : '';
+ $('pdfPageNav').hidden = pages.length < 2;
+ $('savePreviewPdf').textContent = omitted ? '掲載分だけ保存' : 'PDFを保存';
+ $('savePreviewPdf').disabled = true;
+ $('sharePdf').hidden = true;
+ $('sharePdf').disabled = true;
+ renderPdfPreview(job);
+ $('pdfPreviewDialog').showModal();
+ try {
+  const pdf = await buildPdf(pages, {
+   beforePage(index) {
+    $('pdfPreviewStatus').textContent = `作成中 ${index + 1} / ${pages.length}ページ`;
+   },
+   pageReady(image) {
+    job.images.push(URL.createObjectURL(image));
+    renderPdfPreview(job);
+   },
+   isCurrent: () => pdfPreview === job
+  });
+  if (pdfPreview !== job) return;
+  job.file = new File([pdf], job.name, {type:'application/pdf'});
+  $('savePreviewPdf').disabled = false;
+  if (navigator.share && navigator.canShare?.({files:[job.file]})) {
+   $('sharePdf').hidden = false;
+   $('sharePdf').disabled = false;
+  }
+  $('pdfPreviewStatus').textContent = '';
+ } catch (error) {
+  if (pdfPreview !== job) return;
+  console.error(error);
+  $('pdfPreviewStatus').textContent = 'PDFを作成できませんでした。閉じてからもう一度お試しください。';
+ }
+}
+
+function closePdfPreview() {
+ if (!pdfPreview) return;
+ for (const url of pdfPreview.images) URL.revokeObjectURL(url);
+ pdfPreview = null;
+ $('pdfPreviewImage').removeAttribute('src');
+ $('pdfPreviewDialog').close();
+}
+
+$('createPdf').addEventListener('click', savePdf);
+$('openPdfPreview').addEventListener('click', openPdfPreview);
+$('closePdfPreview').addEventListener('click', closePdfPreview);
+$('pdfPreviewDialog').addEventListener('cancel', e => {
+ e.preventDefault();
+ closePdfPreview();
+});
+for (const [id, direction] of [['prevPdfPage', -1], ['nextPdfPage', 1]]) {
+ $(id).addEventListener('click', () => {
+  if (!pdfPreview) return;
+  pdfPreview.index = clamp(pdfPreview.index + direction, 0, pdfPreview.images.length - 1);
+  renderPdfPreview(pdfPreview);
+ });
+}
+
+$('savePreviewPdf').addEventListener('click', () => {
+ if (!pdfPreview?.file) return;
+ downloadBlob(pdfPreview.file, pdfPreview.name);
+ $('pdfPreviewStatus').textContent = 'PDFを作成しました';
+});
+
+$('sharePdf').addEventListener('click', async () => {
+ const job = pdfPreview;
+ if (!job?.file) return;
+ const button = $('sharePdf');
+ button.disabled = true;
+ try {
+  // The PDF is ready before this click so Web Share receives the user gesture.
+  await navigator.share({files:[job.file], title:state.title || '作業前後のご報告'});
+ } catch (error) {
+  if (pdfPreview === job && error.name !== 'AbortError') {
+   $('pdfPreviewStatus').textContent = '共有できませんでした。PDFを保存してから共有してください。';
+  }
+ } finally {
+  if (pdfPreview === job) button.disabled = false;
+ }
+});
 function applySharedProfile(){
  try{
   const p=JSON.parse(localStorage.getItem('worktools_profile_v1')||'{}');
@@ -307,17 +817,26 @@ async function start(){
   if(draft)migrate(draft);
   restoreIdentity();applySharedProfile();
   if(!state.pairs.length)state.pairs=[newPair()];
-  hydrateForm();renderPairs();setStatus(draft?'前回の下書きを復元しました':'下書きの自動保存が有効です',draft?'success':'info');
+  hydrateForm();renderPairs();setStatus(draft?'下書きを復元しました':'下書きは自動保存',draft?'success':'info');
  }catch(error){
   console.error(error);restoreIdentity();applySharedProfile();
   if(!state.pairs.length)state.pairs=[newPair()];
   hydrateForm();renderPairs();setStatus('自動保存できません。端末の設定・容量をご確認ください','error');
  }
 }
-window.__toolBeforeLeave=async()=>{await photoTask;return saveNow()};
+window.__toolBeforeLeave=async()=>{await photoTask?.catch(()=>{});return saveNow()};
 window.addEventListener('beforeunload',event=>{if(dirty||photoTask){event.preventDefault();event.returnValue=''}});
 
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveNow()});window.addEventListener('pagehide',()=>{if(saveTimer)saveNow()});
+function flushDraft() {
+ if (saveTimer) saveNow().catch(error => {
+  setStatus('保存できません。端末容量をご確認ください', 'error');
+  console.error(error);
+ });
+}
+document.addEventListener('visibilitychange', () => {
+ if (document.visibilityState === 'hidden') flushDraft();
+});
+window.addEventListener('pagehide', flushDraft);
 start();
 })();
 </script>

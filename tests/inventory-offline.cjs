@@ -17,10 +17,10 @@ const core = [...coreMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
 assert(core.includes('./inventory/store.js') && core.includes('./settings/'));
 for (const asset of ['shared/tool-ui.css?v=26', 'shared/shell.css?v=25', 'receipt/app.js?v=26', 'receipt/style.css?v=26',
   'estimate/app.js?v=26', 'estimate/style.css?v=25', 'merchant-calculator/app.js?v=25', 'merchant-calculator/style.css?v=26',
-  'before-after-tsukurukun/style.css?v=26', 'inventory/app.js?v=26', 'inventory/style.css?v=26']) {
+  'before-after-tsukurukun/style.css?v=40', 'inventory/app.js?v=26', 'inventory/style.css?v=26']) {
   assert(core.includes('./' + asset), 'Precache must include the current ' + asset);
 }
-for (const asset of ['./checklist/', './checklist/app.js?v=32', './checklist/store.js?v=27', './checklist/photos.js', './checklist/links.js?v=29', './checklist/pdf.js?v=32', './checklist/style.css?v=32']) {
+for (const asset of ['./checklist/', './checklist/app.js?v=39', './checklist/store.js?v=27', './checklist/photos.js', './checklist/links.js?v=29', './checklist/pdf.js?v=33', './checklist/style.css?v=39']) {
   assert(core.includes(asset), 'Precache must include ' + asset);
 }
 assert(!/\bskipWaiting\s*\(/.test(workerSource), 'Test must exercise the normal waiting-worker lifecycle');

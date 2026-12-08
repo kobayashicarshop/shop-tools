@@ -117,9 +117,10 @@ const withoutExportTime = payload => {
     await oldPage.locator('#back').click();
 
     await oldPage.goto(new URL('before-after-tsukurukun/', source).href);
+    await oldPage.locator('#reportDetails summary').click();
     await oldPage.waitForFunction(() => document.querySelector('#saveStatus').textContent.includes('自動保存'));
     await oldPage.locator('#customerName').fill(photoCustomer);
-    await oldPage.locator('[data-kind="single"]').first().click();
+    await oldPage.locator('#addSingle').click();
     await oldPage.locator('input[data-file="photo"]').first().setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png });
     await oldPage.waitForFunction(() => document.querySelectorAll('img.photo').length === 1 && document.querySelector('img.photo').complete);
     await oldPage.waitForFunction(() => document.querySelector('#saveStatus').textContent.includes('保存済み'));

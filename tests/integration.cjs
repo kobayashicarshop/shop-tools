@@ -102,13 +102,16 @@ async function assertPreviewActions(page) {
   await page.locator('nav.tool-nav a[data-tool-link="photo"]').click();
   await page.waitForURL('**/before-after-tsukurukun/');
   await assertLayout(page);
+  await page.locator('#reportDetails summary').click();
   await page.locator('#customerName').fill('写真保存テスト');
+  await page.locator('#reportDetails summary').click();
   const before=page.locator('input[data-file="before"]').first();
   const after=page.locator('input[data-file="after"]').first();
   await before.setInputFiles({name:'before.png',mimeType:'image/png',buffer:png});
   await page.waitForFunction(()=>document.querySelectorAll('img.photo').length>=1);
   await after.setInputFiles({name:'after.png',mimeType:'image/png',buffer:png});
   await page.waitForFunction(()=>document.querySelectorAll('img.photo').length>=2);
+  await page.locator('[data-panel="comparison"] summary').click();
   await page.locator('[data-mode="slider"]').click();
   assert.equal(await page.locator('[data-mode="slider"]').getAttribute('aria-pressed'),'true');
   await page.locator('label.tool-toggle').click();
@@ -125,6 +128,8 @@ async function assertPreviewActions(page) {
     });
    };
   });
+  await page.locator('[data-panel="comment"] summary').click();
+  await page.locator('[data-text="title"]').fill('作業記録の確認');
   const photoDownload=page.waitForEvent('download');
   await page.locator('#createPdf').click();
   await page.waitForFunction(()=>typeof window.finishPhotoPdf==='function');
@@ -135,6 +140,7 @@ async function assertPreviewActions(page) {
   assert.equal(await page.locator('#photoEditor').evaluate(el=>el.inert),true);
   assert.match(await pdfControl.evaluate(el=>getComputedStyle(el,'::before').backgroundImage),/conic-gradient/);
   assert.equal(await pdfControl.evaluate(el=>getComputedStyle(el,'::before').animationName),'none');
+  await page.waitForFunction(()=>document.querySelector('#saveStatus')?.textContent.includes('保存済み'));
   await page.evaluate(()=>window.finishPhotoPdf());
   const photoFile=await photoDownload;
   const photoPdf=fs.readFileSync(await photoFile.path());
@@ -146,7 +152,7 @@ async function assertPreviewActions(page) {
   await page.waitForURL(base+'/');
   await page.locator('nav.tool-nav a[data-tool-link="photo"]').click();
   await page.waitForURL('**/before-after-tsukurukun/');
-  await page.locator('#customerName').waitFor();
+  await page.locator('#reportDetails summary').click();
   assert.equal(await page.inputValue('#customerName'),'写真保存テスト','Photo draft should survive navigation');
   assert((await page.locator('img.photo').count())>=2,'Restored comparison images should remain visible');
   assert.equal(await page.locator('[data-mode="slider"]').getAttribute('aria-pressed'),'true');
