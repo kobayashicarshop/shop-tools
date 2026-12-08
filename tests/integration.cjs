@@ -116,15 +116,25 @@ async function assertPreviewActions(page) {
   assert.equal(await page.locator('[data-mode="slider"]').getAttribute('aria-pressed'),'true');
   await page.locator('label.tool-toggle').click();
   assert.equal(await page.locator('[data-labels]').isChecked(),false);
+  await page.locator('[data-panel="pdf"] summary').click();
+  await page.locator('[data-pdf-layout]').selectOption('lr');
+  await page.locator('[data-marker-kind="before"]').selectOption('circle');
+  await page.locator('[data-marker-target="before"] img').waitFor();
+  await page.locator('[data-marker-target="before"]').press('ArrowRight');
   await page.waitForFunction(()=>document.querySelector('#saveStatus')?.textContent.includes('保存済み'));
+
+  await page.locator('#openPdfPreview').click();
+  await page.waitForFunction(()=>!document.querySelector('#savePreviewPdf').disabled);
+  await page.locator('#pdfPreviewImage').waitFor();
+  await page.locator('#closePdfPreview').click();
 
   // Hold the final PDF assembly long enough to check the real progress state.
   await page.evaluate(()=>{
-   const arrayBuffer=Blob.prototype.arrayBuffer;
-   Blob.prototype.arrayBuffer=function(){
-    if(this.type!=='image/jpeg')return arrayBuffer.call(this);
+   const prototype=window.PDFLib.PDFDocument.prototype;
+   const save=prototype.save;
+   prototype.save=function(options){
     return new Promise(resolve=>{
-     window.finishPhotoPdf=()=>{Blob.prototype.arrayBuffer=arrayBuffer;resolve(arrayBuffer.call(this))};
+     window.finishPhotoPdf=()=>{prototype.save=save;resolve(save.call(this,options))};
     });
    };
   });
@@ -144,8 +154,9 @@ async function assertPreviewActions(page) {
   await page.evaluate(()=>window.finishPhotoPdf());
   const photoFile=await photoDownload;
   const photoPdf=fs.readFileSync(await photoFile.path());
-  assert.equal(photoPdf.subarray(0,8).toString(),'%PDF-1.4');
+  assert.equal(photoPdf.subarray(0,8).toString(),'%PDF-1.7');
   assert(photoPdf.includes(Buffer.from('/Count 1')));
+  assert(photoPdf.includes(Buffer.from('/FontFile2')) && photoPdf.includes(Buffer.from('/ToUnicode')), 'PDF embeds a Japanese text font');
   await page.locator('#toast.show[data-tone="success"]').waitFor();
 
   await page.locator('nav.tool-nav a[data-tool-link="home"]').click();
@@ -156,6 +167,11 @@ async function assertPreviewActions(page) {
   assert.equal(await page.inputValue('#customerName'),'写真保存テスト','Photo draft should survive navigation');
   assert((await page.locator('img.photo').count())>=2,'Restored comparison images should remain visible');
   assert.equal(await page.locator('[data-mode="slider"]').getAttribute('aria-pressed'),'true');
+  const restoredPdfSettings=page.locator('[data-panel="pdf"]');
+  await restoredPdfSettings.locator('summary').click();
+  assert.equal(await restoredPdfSettings.locator('[data-pdf-layout]').inputValue(),'lr');
+  assert.equal(await restoredPdfSettings.locator('[data-marker-kind="before"]').inputValue(),'circle');
+  assert.equal(await restoredPdfSettings.locator('.marker-pointer[data-kind="circle"]').evaluate(el=>el.style.getPropertyValue('--marker-x')),'52%');
 
   // Quotation: inclusive input is the default; unit fields are completely removed.
   await page.goto(base+'/estimate/');

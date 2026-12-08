@@ -32,7 +32,7 @@ function watchPrivacy(page, base, violations, errors) {
     const staticPath = relative !== null && (
       relative === '' ||
       /^(receipt|estimate|merchant-calculator|before-after-tsukurukun|inventory|settings)\/$/.test(relative) ||
-      /^(?:[a-z0-9-]+\/)*(?:[a-z0-9.-]+\.(?:html|css|js|svg|webmanifest|ico))$/i.test(relative)
+      /^(?:[a-z0-9-]+\/)*(?:[a-z0-9.-]+\.(?:html|css|js|svg|webmanifest|woff|ico))$/i.test(relative)
     );
     // The existing calculator uses a fixed asset version query string.
     const staticQuery = [...url.searchParams].every(([key, value]) => key === 'v' && /^[a-z0-9]+$/i.test(value));

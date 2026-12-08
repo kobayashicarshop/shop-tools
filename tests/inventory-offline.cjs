@@ -17,7 +17,9 @@ const core = [...coreMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
 assert(core.includes('./inventory/store.js') && core.includes('./settings/'));
 for (const asset of ['shared/tool-ui.css?v=26', 'shared/shell.css?v=25', 'receipt/app.js?v=26', 'receipt/style.css?v=26',
   'estimate/app.js?v=26', 'estimate/style.css?v=25', 'merchant-calculator/app.js?v=25', 'merchant-calculator/style.css?v=26',
-  'before-after-tsukurukun/style.css?v=40', 'inventory/app.js?v=26', 'inventory/style.css?v=26']) {
+  'before-after-tsukurukun/style.css?v=41', 'before-after-tsukurukun/report-pdf.js?v=41',
+  'before-after-tsukurukun/vendor/pdf-lib-1.17.1.min.js', 'before-after-tsukurukun/vendor/fontkit-1.1.1.min.js',
+  'before-after-tsukurukun/vendor/mplus-1p-regular.woff', 'inventory/app.js?v=26', 'inventory/style.css?v=26']) {
   assert(core.includes('./' + asset), 'Precache must include the current ' + asset);
 }
 for (const asset of ['./checklist/', './checklist/app.js?v=39', './checklist/store.js?v=27', './checklist/photos.js', './checklist/links.js?v=29', './checklist/pdf.js?v=33', './checklist/style.css?v=39']) {
@@ -27,7 +29,7 @@ assert(!/\bskipWaiting\s*\(/.test(workerSource), 'Test must exercise the normal 
 const normalizePrefix = value => (value === '/' ? '/' : '/' + value.replace(/^\/+|\/+$/g, '') + '/');
 const prefixes = [...new Set(['/', '/shop-tools/', ...(process.env.TEST_BASE_URL ? [normalizePrefix(new URL(process.env.TEST_BASE_URL).pathname)] : [])])];
 const withoutTime = value => { const { exportedAt, ...data } = value; return data; };
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8' };
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff': 'font/woff', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8' };
 
 async function serve(prefix, cacheStem) {
   let revision = 1;
@@ -233,7 +235,7 @@ async function offlineChecklist(page, base) {
         assert.equal(await page.locator('.footer-actions').evaluate(el => getComputedStyle(el).position), 'fixed');
         const offlinePhoto = page.waitForEvent('download');
         await page.locator('#createPdf').click();
-        assert.equal(fs.readFileSync(await (await offlinePhoto).path()).subarray(0,8).toString(), '%PDF-1.4');
+        assert.equal(fs.readFileSync(await (await offlinePhoto).path()).subarray(0,8).toString(), '%PDF-1.7');
         await offlineChecklist(page, server.base);
         const allBeforeUpdate = await backup(page, server.base);
         assert.deepEqual(allBeforeUpdate.inventory, beforeUpdate);
