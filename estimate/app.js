@@ -18,12 +18,20 @@ function normalizedItems(items){return Array.isArray(items)&&items.length?items.
 const storedDraft=load(DRAFT,null);
 let state={...fresh(),...(storedDraft||{}),showTaxDetails:taxDisplayPreference,priceMode:storedDraft?documentPriceMode(storedDraft):priceModePreference},templates=load(TEMPLATES,[]),history=load(HISTORY,[]);
 state.items=normalizedItems(state.items);
-let screen='home',snapshot=null,busy=false,toastTimer=null;
+let screen='home',snapshot=null,activeTask=null,toastTimer=null;
 const basic=['quoteDate','showNumber','quoteNo','recipient','suffix','subject','validUntil','notes','issuerText','showSeal','showTaxDetails'];
 const checks=new Set(['showNumber','showSeal','showTaxDetails']);
 const esc=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const yen=n=>'¥'+Math.round(n).toLocaleString('ja-JP');
-function note(s){const el=$('toast');el.textContent=s;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3300)}
+function note(s,tone='info'){const el=$('toast');el.textContent=s;el.dataset.tone=tone;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3300)}
+function runTask(id,workingLabel,action){
+ if(activeTask)return;
+ const button=$(id),label=button.textContent;
+ button.disabled=true;button.setAttribute('aria-busy','true');button.textContent=workingLabel;
+ activeTask=Promise.resolve().then(action).finally(()=>{
+  button.disabled=false;button.removeAttribute('aria-busy');button.textContent=label;activeTask=null;
+ });
+}
 function readInputs(){
  for(const id of basic){const element=$(id);state[id]=checks.has(id)?element.checked:element.value}
  state.priceMode=document.querySelector('input[name="priceMode"]:checked')?.value||state.priceMode;
@@ -41,8 +49,8 @@ function show(name){
  if(name==='history')renderHistory();
  scrollTo(0,0);
 }
-$('back').onclick=()=>show(screen==='preview'?'edit':'home');
-document.addEventListener('click',event=>{const button=event.target.closest('[data-go]');if(button){event.preventDefault();show(button.dataset.go)}});
+$('back').onclick=()=>{if(!activeTask)show(screen==='preview'?'edit':'home')};
+document.addEventListener('click',event=>{const button=event.target.closest('[data-go]');if(button){event.preventDefault();if(!activeTask)show(button.dataset.go)}});
 function fill(){
  state.showTaxDetails=taxDisplayPreference;
  if(!['incl','excl'].includes(state.priceMode))state.priceMode=priceModePreference;
@@ -290,35 +298,43 @@ function dbOperation(mode,id,value){
  });
 }
 let pages=[];
-async function create(){
- const error=validate();if(error){note(error);return}
- snapshot=structuredClone(state);pages=await makePages(snapshot);
- const container=$('previewPages');container.replaceChildren();
- for(const canvas of pages)container.appendChild(canvas);
- show('preview');
+$('create').onclick=()=>{
+ const error=validate();if(error){note(error,'error');return}
+ runTask('create','プレビューを作成中…',async()=>{
+  try{
+   snapshot=structuredClone(state);pages=await makePages(snapshot);
+   $('previewPages').replaceChildren(...pages);
+   show('preview');
+  }catch(error){console.error(error);note('見積書を作成できませんでした','error')}
+ });
+};
+async function storeHistory(id,data,pdf){
+ const entry={id,date:data.quoteDate,recipient:data.recipient,subject:data.subject,total:calc(data).total,data,createdAt:new Date().toISOString()};
+ await dbOperation('readwrite',id,pdf);
+ const next=[entry,...history].slice(0,50),dropped=history.slice(49);
+ try{save(HISTORY,next)}catch(error){
+  try{await dbOperation('readwrite',id)}catch(cleanupError){console.warn(cleanupError)}
+  throw error;
+ }
+ history=next;
+ for(const old of dropped){try{await dbOperation('readwrite',old.id)}catch(error){console.warn(error)}}
 }
-$('create').onclick=()=>{create().catch(error=>{console.error(error);note('見積書を作成できませんでした')})};
-async function pdfSave(){
- if(busy)return;busy=true;$('downloadPdf').disabled=true;
+$('downloadPdf').onclick=()=>runTask('downloadPdf','PDFを作成中…',async()=>{
  try{
   const pdf=pdfDocument(pages),data=snapshot,id='q'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
   download(pdf,fileName(data));
   try{
-   await dbOperation('readwrite',id,pdf);
-   history.unshift({id,date:data.quoteDate,recipient:data.recipient,subject:data.subject,total:calc(data).total,data,createdAt:new Date().toISOString()});
-   for(const old of history.splice(50))await dbOperation('readwrite',old.id);
-   save(HISTORY,history);note('PDFを保存しました。履歴にも登録しました');
-  }catch(error){console.error(error);note('PDFは保存しましたが、履歴の保存に失敗しました')}
- }catch(error){console.error(error);note('PDFを保存できませんでした')}
- finally{busy=false;$('downloadPdf').disabled=false}
-}
-$('downloadPdf').onclick=pdfSave;
+   await storeHistory(id,data,pdf);
+   note('PDFを保存しました。履歴にも登録しました','success');
+  }catch(error){console.error(error);note('PDFは保存しましたが、履歴の保存に失敗しました','error')}
+ }catch(error){console.error(error);note('PDFを保存できませんでした','error')}
+});
 $('saveTemplate').onclick=()=>{
  readInputs();
  const name=prompt('テンプレート名を入力してください');if(!name||!name.trim())return;
  if(templates.length>=40){note('テンプレートは40件までです');return}
  templates.unshift({id:'t'+Date.now().toString(36),name:name.trim().slice(0,60),data:structuredClone(state)});
- try{save(TEMPLATES,templates);note('テンプレートを保存しました')}catch(error){note('保存できませんでした')}
+ try{save(TEMPLATES,templates);note('テンプレートを保存しました','success')}catch(error){note('保存できませんでした','error')}
 };
 function renderTemplates(){
  $('templateList').innerHTML=templates.length?templates.map(v=>'<div class="item"><div class="meta"><strong>'+esc(v.name)+'</strong><small>'+esc(v.data.subject||'')+'</small></div><button data-template="'+esc(v.id)+'">読み込む</button><button data-remove-template="'+esc(v.id)+'">削除</button></div>').join(''):'<p class="empty">保存したテンプレートはありません。</p>';
@@ -335,5 +351,5 @@ document.addEventListener('click',async event=>{
  if(b.dataset.removeHistory){if(!confirm('この履歴を削除しますか？'))return;history=history.filter(v=>v.id!==id);save(HISTORY,history);await dbOperation('readwrite',id);renderHistory();return}
  try{const blob=await dbOperation('readonly',id);if(blob)download(blob,fileName(h.data));else note('PDFファイルが見つかりません。再作成をご利用ください')}catch(error){note('履歴PDFを読み込めませんでした')}
 });
-fill();window.__toolBeforeLeave=()=>{persist();return Promise.resolve()};
+fill();window.__toolBeforeLeave=async()=>{await activeTask;persist()};
 })();
