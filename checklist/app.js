@@ -369,8 +369,9 @@ function sectionEnd(items, sectionId) {
   return next < 0 ? items.length : next;
 }
 
-function recordGroups(list) {
-  return groupItems(list.items.filter(item => item.section || isCheckItem(item))).filter(group => group.items.length);
+function recordGroups(list, { includeEmptySections = false } = {}) {
+  return groupItems(list.items.filter(item => item.section || isCheckItem(item)))
+    .filter(group => group.items.length || (includeEmptySections && group.section));
 }
 
 function sectionTitle(section) {
@@ -1008,6 +1009,10 @@ function recordItemAdder(id, onAdded) {
   title.id = 'record-add-title';
   const name = input('', 'text', '例：車種固有の表示を確認');
   name.required = true;
+  const nameField = field('項目名', name);
+  const sectionName = input('', 'text', '例：車種別の確認');
+  sectionName.required = true;
+  const sectionNameField = field('区分名', sectionName);
   const section = node('select');
   const sectionField = field('追加先の区分', section);
   const error = node('p', '', 'error');
@@ -1015,21 +1020,41 @@ function recordItemAdder(id, onAdded) {
   error.setAttribute('role', 'alert');
   const submit = node('button', '追加する', 'primary');
   submit.type = 'submit';
+  let addingSection = false;
+  const changeMode = button('＋ 区分を追加', () => setMode(!addingSection).focus(), 'accent');
   const cancel = button('キャンセル', () => dialog.close());
-  const form = container('form', undefined, field('項目名', name), sectionField, error,
+  const form = container('form', undefined, nameField, sectionNameField, sectionField, error,
     container('div', 'row record-add-actions', cancel, submit));
-  const dialog = container('dialog', undefined, title, form);
+  const dialog = container('dialog', undefined, container('div', 'row editor-heading', title, changeMode), form);
   dialog.setAttribute('aria-labelledby', title.id);
-  name.addEventListener('input', () => { submit.disabled = !name.value.trim(); });
+  for (const field of [name, sectionName]) {
+    field.addEventListener('input', () => { submit.disabled = !field.value.trim(); });
+  }
+
+  function setMode(sectionMode) {
+    addingSection = sectionMode;
+    title.textContent = sectionMode ? '区分を追加' : '項目を追加';
+    changeMode.textContent = sectionMode ? '項目に戻る' : '＋ 区分を追加';
+    nameField.hidden = sectionMode;
+    name.disabled = sectionMode;
+    sectionNameField.hidden = !sectionMode;
+    sectionName.disabled = !sectionMode;
+    sectionField.hidden = sectionMode || section.options.length < 2;
+    const active = sectionMode ? sectionName : name;
+    submit.disabled = !active.value.trim();
+    error.hidden = true;
+    return active;
+  }
 
   form.addEventListener('submit', event => {
     event.preventDefault();
-    const text = name.value.trim();
+    const text = (addingSection ? sectionName : name).value.trim();
     if (!text || busy) return;
-    const item = newItem(text);
+    const item = newItem(text, addingSection);
     const { ok, result: list } = updateList(id, current => {
       if (current.template) throw new Error('実施記録を開き直してください。');
-      current.items.splice(sectionEnd(current.items, section.value), 0, item);
+      const position = item.section ? current.items.length : sectionEnd(current.items, section.value);
+      current.items.splice(position, 0, item);
       return current;
     });
     if (!ok) {
@@ -1039,7 +1064,7 @@ function recordItemAdder(id, onAdded) {
     }
     dialog.close();
     onAdded(list, item);
-    notify('項目を追加しました');
+    notify(item.section ? '区分を追加しました' : '項目を追加しました');
   });
 
   const control = button('＋ 項目を追加', () => {
@@ -1048,13 +1073,12 @@ function recordItemAdder(id, onAdded) {
     const sections = list.items.filter(item => item.section);
     section.replaceChildren(new Option('区分なし', ''),
       ...sections.map(item => new Option(sectionTitle(item), item.id)));
-    sectionField.hidden = !sections.length;
     section.value = sections.at(-1)?.id ?? '';
     name.value = '';
-    submit.disabled = true;
-    error.hidden = true;
+    sectionName.value = '';
+    const active = setMode(false);
     dialog.showModal();
-    name.focus();
+    active.focus();
   }, 'accent record-add-button');
   control.dataset.task = '';
   control.setAttribute('aria-haspopup', 'dialog');
@@ -1078,18 +1102,20 @@ function renderRecord(initial) {
   const entries = new Map();
 
   function drawGroups(list) {
-    groups = recordGroups(list).map(({ section, items }, index) => {
+    groups = recordGroups(list, { includeEmptySections: true }).map(({ section, items }, index) => {
       const element = node('section', undefined, 'record-group');
+      let title;
       let count;
       if (section) {
-        const title = node('h3', sectionTitle(section));
+        title = node('h3', sectionTitle(section));
         title.id = 'record-section-' + index;
+        title.tabIndex = -1;
         count = node('span', undefined, 'section-count');
         element.setAttribute('aria-labelledby', title.id);
         element.append(container('header', 'section-heading', title, count));
       }
       for (const item of items) element.append(entries.get(item.id)?.entry ?? recordItem(item));
-      return { element, count, ids: items.map(item => item.id) };
+      return { element, count, title, sectionId: section?.id, ids: items.map(item => item.id) };
     });
     sections.replaceChildren(...groups.map(group => group.element));
   }
@@ -1181,8 +1207,8 @@ function renderRecord(initial) {
         if (!item.entry.hidden) groupVisible++;
         if (checked) groupDone++;
       }
-      group.element.hidden = groupVisible === 0;
-      if (group.count) group.count.textContent = groupDone + ' / ' + group.ids.length + ' 完了';
+      group.element.hidden = group.ids.length > 0 && groupVisible === 0;
+      if (group.count) group.count.textContent = group.ids.length ? groupDone + ' / ' + group.ids.length + ' 完了' : '項目なし';
       visible += groupVisible;
     }
     empty.hidden = visible > 0;
@@ -1212,6 +1238,12 @@ function renderRecord(initial) {
   const addItem = recordItemAdder(id, (list, item) => {
     drawGroups(list);
     updateChecks();
+    if (item.section) {
+      const group = groups.find(group => group.sectionId === item.id);
+      group.element.scrollIntoView({ block: 'center' });
+      group.title.focus({ preventScroll: true });
+      return;
+    }
     const added = entries.get(item.id);
     added.entry.scrollIntoView({ block: 'center' });
     added.control.focus({ preventScroll: true });
