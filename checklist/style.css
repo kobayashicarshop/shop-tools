@@ -114,7 +114,7 @@ h2:focus { outline: none; }
 .list-card > .hint { white-space: pre-line; }
 .list-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   padding-top: 14px;
   margin-top: auto;
 }

@@ -87,8 +87,10 @@ export async function readAttachedPhotos(entries) {
   return files;
 }
 
-export async function exportChecklists() {
-  const lists = readLists();
+export async function exportChecklists(listId) {
+  const allLists = readLists();
+  const lists = listId === undefined ? allLists : allLists.filter(list => list.id === listId);
+  if (listId !== undefined && !lists.length) throw new Error('書き出すチェックリストが見つかりません。');
   const ids = [...referencedPhotos(lists)];
   if (!ids.length) return { version: 1, lists };
   const blobs = await readPhotoFiles(ids);

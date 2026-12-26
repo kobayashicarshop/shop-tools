@@ -1,7 +1,7 @@
 import {
   CHECKLIST_KEY, exportChecklists, photoIdsForList, readAttachedPhotos, readLists, releasePhotos,
   replaceChecklists, tidyPhotos, validateChecklistBackup, writeLists
-} from './store.js?v=27';
+} from './store.js?v=28';
 import { ATTACHMENT_LIMIT, createPdf } from './pdf.js?v=33';
 import { encodePhoto, putPhotoFiles, readPhotoFiles } from './photos.js';
 import { webLinks } from './links.js?v=29';
@@ -542,9 +542,11 @@ function renderList() {
       card.append(container('div', 'row list-actions', primary,
         button('編集', () => open('edit', list.id)),
         button('複製', () => copyList(list.id, 'duplicate')),
+        taskButton('JSON出力', () => exportListJson(list.id), { workingLabel: '出力中…' }),
         button('削除', () => deleteList(list.id), 'danger')));
       cards.append(card);
     }
+    syncBusy();
     if (!matches.length) {
       const message = term ? '検索に一致する結果がありません。'
         : template ? 'テンプレートはまだありません。' : '実施記録はまだありません。';
@@ -1326,7 +1328,10 @@ function download(blob, name) {
 function reportFilename(title, createdAt) {
   const date = today(createdAt).replaceAll('-', '');
   const time = [createdAt.getHours(), createdAt.getMinutes()].map(value => String(value).padStart(2, '0')).join('');
-  const suffix = `作業報告書_${date}_${time}.pdf`;
+  return titledFilename(title, `作業報告書_${date}_${time}.pdf`);
+}
+
+function titledFilename(title, suffix) {
   const safeTitle = title.replace(/[\x00-\x1f\\/:*?"<>|]+/g, '_');
   const encoder = new TextEncoder();
   let remainingBytes = 255 - encoder.encode(suffix).length;
@@ -1383,6 +1388,18 @@ async function exportPdf(id, control, attachment = false) {
     delete control.dataset.taskProgress;
     control.style.removeProperty('--task-progress');
   }
+}
+
+async function exportListJson(id) {
+  const payload = { type: 'worktools_checklists', ...await exportChecklists(id) };
+  const list = payload.lists[0];
+  const createdAt = new Date();
+  const date = today(createdAt).replaceAll('-', '');
+  const time = [createdAt.getHours(), createdAt.getMinutes(), createdAt.getSeconds()].map(value => String(value).padStart(2, '0')).join('');
+  const kind = list.template ? 'テンプレート' : 'チェックリスト';
+  const filename = titledFilename(titleOf(list), `_${kind}_${date}_${time}.json`);
+  download(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), filename);
+  notify('JSONを書き出しました');
 }
 
 $('export').onclick = () => runTask(async () => {
