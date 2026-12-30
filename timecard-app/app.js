@@ -68,7 +68,8 @@ function renderReport(now=Date.now()){
  for(const j of t.jobs){const row=el('div','record'),details=el('div');details.append(el('strong','',j.job||'案件名未入力'),el('small','',(j.vehicle?j.vehicle+' ・ ':'')+'作業 '+M.duration(j.work)+' ・ 移動 '+M.duration(j.travel)));row.append(details,el('span','time',M.duration(j.work+j.travel)));jobs.append(row);}
  if(!t.jobs.length)jobs.append(el('div','empty','作業・移動の記録がありません。'));
 }
-function render(){const now=Date.now();renderToday(now);if(view==='history')renderHistory(now);if(view==='report')renderReport(now);}
+function renderCurrentTime(now=Date.now()){const clock=$('currentTime');if(!clock)return;const date=M.dateTime(now);clock.textContent=date.slice(11,19);clock.setAttribute('datetime',date+'+09:00');}
+function render(){const now=Date.now();renderCurrentTime(now);renderToday(now);if(view==='history')renderHistory(now);if(view==='report')renderReport(now);}
 function setView(next){view=next;for(const name of ['today','history','report','settings'])show($(name+'View'),name===view);document.querySelectorAll('[data-view]').forEach(b=>{if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});render();window.scrollTo(0,0);}
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
 $('clockIn').addEventListener('click',()=>safe(()=>{commit(s=>{if(M.active(s))throw Error('すでに出勤しています。');return M.switchMode(s,'other',punchTime());});notify('出勤を記録しました');}));
@@ -109,5 +110,5 @@ window.addEventListener('online',connection);window.addEventListener('offline',c
 if('serviceWorker'in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
  navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).then(()=>{$('offlineStatus').textContent='オフラインで使える準備ができました。';}).catch(()=>{$('offlineStatus').textContent='オフラインの準備ができませんでした。オンラインで再度開いてください。';});
 }else $('offlineStatus').textContent='オフライン利用にはHTTPSでの公開が必要です。';
-render();setInterval(()=>{const d=today();if(d!==currentDay){if($('historyDate').value===currentDay)$('historyDate').value=d;currentDay=d;render();}else if(M.active(state)){if(view==='today')renderToday();else if(Date.now()%60000<1100){if(view==='history')renderHistory();else if(view==='report')renderReport();}}},1000);
+render();setInterval(()=>{renderCurrentTime();const d=today();if(d!==currentDay){if($('historyDate').value===currentDay)$('historyDate').value=d;currentDay=d;render();}else if(M.active(state)){if(view==='today')renderToday();else if(Date.now()%60000<1100){if(view==='history')renderHistory();else if(view==='report')renderReport();}}},1000);
 })();

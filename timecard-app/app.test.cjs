@@ -12,12 +12,18 @@ for(const id of ['editEndLabel','recordDialog','salesDialog'])nodes[id].hidden=f
 const select=attr=>[...html.matchAll(new RegExp('data-'+attr+'="([^"]+)"','g'))].map(m=>{const b=new Element();b.dataset[attr]=m[1];return b;});
 const sets={'[data-mode]':select('mode'),'[data-view]':select('view'),'[data-close]':select('close')};
 const document={getElementById:id=>nodes[id],querySelectorAll:q=>sets[q]||[],createElement:()=>new Element(),addEventListener(){},body:new Element(),hidden:false};
-let stored=null;
+let stored=null,tick=null,fakeNow=M.parseDateTime("2026-12-30T23:59:59");
+class TestDate extends Date{static now(){return fakeNow??Date.now();}}
 const window={Timecard:M,addEventListener(){},scrollTo(){}};
-const context={window,document,localStorage:{getItem:()=>stored,setItem:(_,value)=>{stored=value}},navigator:{onLine:true},location:{protocol:'file:',hostname:''},confirm:()=>true,setTimeout:()=>0,clearTimeout(){},setInterval(){},Date,Math,JSON,Object,console};
+const context={window,document,localStorage:{getItem:()=>stored,setItem:(_,value)=>{stored=value}},navigator:{onLine:true},location:{protocol:'file:',hostname:''},confirm:()=>true,setTimeout:()=>0,clearTimeout(){},setInterval(fn){tick=fn;},Date:TestDate,Math,JSON,Object,console};
 vm.runInNewContext(js,context);
 const state=()=>JSON.parse(stored);
 assert.equal(nodes.status.textContent,'退勤中');
+assert.equal(nodes.currentTime.textContent,'23:59:59');
+assert.equal(nodes.currentTime.attrs.datetime,'2026-12-30T23:59:59+09:00');
+fakeNow+=1000;tick();assert.equal(nodes.currentTime.textContent,'00:00:00');
+assert.equal(nodes.currentTime.attrs.datetime,'2026-12-31T00:00:00+09:00');
+fakeNow=null;tick();
 nodes.clockIn.click();assert.equal(M.active(state()).type,'other');
 // Force real elapsed intervals by using already elapsed, valid records in storage.
 let s=state();s.records[0].start-=60000;stored=JSON.stringify(s);
@@ -29,4 +35,4 @@ nodes.clockOut.click();assert.equal(M.active(state()),null);
 nodes.todaySalesEdit.click();nodes.salesAmount.value='17000';nodes.salesForm.fire('submit');assert.equal(state().sales[M.dayKey(Date.now())],17000);
 nodes.todayHistory.click();assert.ok(nodes.historyList.children.length>0);
 sets['[data-view]'].find(b=>b.dataset.view==='report').click();assert.equal(nodes.monthSales.textContent,'17,000円');
-console.log('DOM harness passed: UI events, persist, job editing, task switch, clock-out, sales, history, monthly report.');
+console.log('DOM harness passed: clock display, midnight rollover, UI events, persist, job editing, task switch, clock-out, sales, history, monthly report.');

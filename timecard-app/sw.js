@@ -1,4 +1,4 @@
-const CACHE='kobatech-timecard-v1';
+const CACHE='kobatech-timecard-v2';
 const ROOT=new URL('./',self.registration.scope);
 const FILES=['./','./index.html','./style.css','./model.js','./app.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 const urls=new Set(FILES.map(p=>new URL(p,ROOT).href));
