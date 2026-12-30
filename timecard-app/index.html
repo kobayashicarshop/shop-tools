@@ -10,7 +10,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=2">
+<link rel="stylesheet" href="./style.css?v=3">
 <title>タイムカード | KOBATECH LAB</title>
 </head>
 <body>
@@ -29,8 +29,10 @@
     <div class="timer-top"><span class="timer-label" id="timerLabel">勤務開始前</span><span class="timer-dot" id="timerDot"></span></div>
     <div class="clock" id="timer">00:00:00</div>
     <p id="timerContext" class="timer-context">出勤を記録しましょう</p>
-    <button id="clockIn" class="clock-in">出勤する</button>
+    <div class="clock-in-grid" id="clockInGroup"><button id="clockIn" class="clock-in"><span>コバテックラボ</span><strong id="clockInLabel">出勤</strong></button><button id="rcClockIn" class="clock-in rc-in"><span>R&amp;C</span><strong id="rcClockInLabel">出勤</strong></button></div>
+    <button id="pauseToggle" class="pause-button" hidden>一時停止</button>
     <div id="activeControls" class="active-controls" hidden><button id="activeDetails" class="dark-button">案件編集</button><button id="nextJob" class="dark-button">次の案件</button><button id="clockOut" class="dark-button out-button">退勤する</button></div>
+    <button id="rcClockOut" class="dark-button out-button rc-out" hidden>R&amp;C 退勤</button>
   </div>
   <div class="section-head"><h2>業務を切り替える</h2><small id="modeHint">出勤後に選択できます</small></div>
   <div id="modes" class="mode-grid" aria-label="業務の切替">
@@ -39,13 +41,16 @@
     <button class="mode break" data-mode="break"><span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13v6a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6zM17 9h2a3 3 0 0 1 0 6h-2M3 22h16M8 2v3m5-3v3"/></svg></span><span>休憩</span></button>
     <button class="mode other" data-mode="other"><span class="mode-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 4V2h6v2M9 10h6m-6 4h6m-6 4h4"/></svg></span><span>その他</span></button>
   </div>
-  <div class="section-head"><h2>本日の実績</h2><button class="link-btn" id="todayHistory">履歴を見る ›</button></div>
+  <div class="section-head"><h2>コバテックラボの実績</h2><button class="link-btn" id="todayHistory">履歴を見る ›</button></div>
   <div class="card summary">
     <div class="summary-top"><div><span>実働時間</span><strong id="todayNet">0時間00分</strong></div><div class="right"><span>勤務時間（休憩含む）</span><strong id="todayGross">0時間00分</strong></div></div>
     <div class="progress" id="todayProgress"></div>
     <div id="todayCategories" class="category-list"></div>
+    <div class="excluded-time" id="pausedToday"></div>
     <div class="attendance"><div><span>最初の出勤</span><b id="todayIn">—</b></div><div><span>最後の退勤</span><b id="todayOut">—</b></div></div>
   </div>
+  <div class="section-head"><h2>R&amp;Cの実績</h2><small>本日</small></div>
+  <div class="card summary rc-summary"><div class="summary-top"><div><span>勤務時間</span><strong id="rcToday">0時間00分</strong></div><div class="right"><span>一時停止（集計外）</span><strong id="rcPausedToday">0時間00分</strong></div></div><div class="attendance"><div><span>最初の出勤</span><b id="rcTodayIn">—</b></div><div><span>最後の退勤</span><b id="rcTodayOut">—</b></div></div></div>
   <div class="section-head"><h2>売上と実質時給</h2><button id="todaySalesEdit" class="link-btn">売上を入力 ›</button></div>
   <div class="card sales-card"><div><span>本日の売上</span><strong id="todaySales">未入力</strong></div><div><span>実質時給</span><strong id="todayRate">—</strong></div></div>
 </section>
@@ -59,7 +64,8 @@
 <section id="reportView" class="view" hidden>
   <div class="section-head page-title"><h2>月別集計</h2><button id="csvExport" class="secondary small">CSV出力</button></div>
   <div class="date-nav"><button id="prevMonth" aria-label="前の月">‹</button><input id="reportMonth" type="month" aria-label="集計する月"><button id="nextMonth" aria-label="次の月">›</button></div>
-  <div class="card report-hero"><div><span>月間実働時間</span><strong id="monthNet">0時間00分</strong></div><span id="monthDays">0日勤務</span><div class="progress" id="monthProgress"></div><div id="monthCategories" class="category-list"></div></div>
+  <div class="card report-hero"><div><span>コバテックラボ 月間実働時間</span><strong id="monthNet">0時間00分</strong></div><span id="monthDays">0日勤務</span><div class="progress" id="monthProgress"></div><div id="monthCategories" class="category-list"></div></div>
+  <div class="card sales-card month-sales"><div><span>R&amp;C 月間勤務時間</span><strong id="rcMonth">0時間00分</strong></div><div><span>R&amp;C 勤務日数</span><strong id="rcMonthDays">0日</strong></div></div>
   <div class="card sales-card month-sales"><div><span>月間入力売上</span><strong id="monthSales">未入力</strong></div><div><span>実質時給（売上入力日）</span><strong id="monthRate">—</strong></div><p id="monthSalesCoverage"></p></div>
   <div class="section-head"><h2>日別の実績</h2><small>実働時間</small></div>
   <div id="monthList" class="record-list"></div>
@@ -69,7 +75,7 @@
   <div class="page-title"><h2>設定・データ管理</h2></div>
   <div class="card settings-card"><h3>データのバックアップ</h3><p>記録はこの端末のブラウザ内に保存されます。端末の変更やデータ消去に備えて、定期的にJSONを保存してください。</p><button id="jsonExport" class="primary">JSONを保存する</button><button id="jsonImport" class="secondary">JSONから復元する</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
   <div class="card settings-card"><h3>ホーム画面に追加</h3><p>iPhoneはSafariで開き、共有メニューから「ホーム画面に追加」を選択します。対応ブラウザではインストールも可能です。</p><button id="install" class="secondary" hidden>アプリをインストール</button><p id="offlineStatus" class="small-note">オフラインの準備状況を確認しています。</p></div>
-  <div class="card settings-card"><h3>計測について</h3><p>出勤時は「その他」で計測を開始し、業務の切替で前の業務を終了します。画面を閉じても、開始時刻から計算を続けます。実働時間は移動・作業・その他の合計で、休憩を除きます。集計は日本時間（JST）です。</p><p>売上は手入力した金額を使用します。時給は経費を引く前の参考値です。</p><p class="small-note">このアプリは個人用です。従業員向け法定勤怠管理やクラウド同期には対応していません。</p><a class="link-btn" href="https://github.com/kobayashicarshop/shop-tools/tree/main/timecard-app">GitHub・ソースコード ›</a></div>
+  <div class="card settings-card"><h3>計測について</h3><p>出勤時は「その他」で計測を開始し、業務の切替で前の業務を終了します。一時停止すると計測が止まり、再開すると元の業務の計測時間を引き継ぎます。一時停止中の時間は勤務・実働時間に含みません。画面を閉じても、開始時刻から計算を続けます。コバテックラボの実働時間は移動・作業・その他の合計で、休憩を除きます。R&amp;Cの出勤・退勤は別計測し、コバテックラボの実働時間・実質時給には含みません。集計は日本時間（JST）です。</p><p>売上は手入力した金額を使用します。時給は経費を引く前の参考値です。</p><p class="small-note">このアプリは個人用です。従業員向け法定勤怠管理やクラウド同期には対応していません。</p><a class="link-btn" href="https://github.com/kobayashicarshop/shop-tools/tree/main/timecard-app">GitHub・ソースコード ›</a></div>
 </section>
 </main>
 <nav class="bottom-nav" aria-label="メインメニュー">
@@ -78,9 +84,9 @@
 <button data-view="report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 16v-4m5 4V6m5 10v-7"/></svg><span>集計</span></button>
 <button data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="8"/></svg><span>設定</span></button>
 </nav>
-<dialog id="recordDialog"><form id="recordForm"><div class="dialog-head"><h2 id="recordTitle">記録を編集</h2><button type="button" class="close" data-close="recordDialog" aria-label="閉じる">×</button></div><label>業務区分<select id="editType"><option value="work">作業</option><option value="travel">移動</option><option value="break">休憩</option><option value="other">その他</option></select></label><label>開始時刻（日本時間）<input id="editStart" type="datetime-local" step="1" required></label><label id="editEndLabel">終了時刻（日本時間）<input id="editEnd" type="datetime-local" step="1"></label><label>案件名・お客様名（任意）<input id="editJob" type="text" maxlength="100" placeholder="例：小林様・ドラレコ取付"></label><label>車種（任意）<input id="editVehicle" type="text" maxlength="80" placeholder="例：ハイエース"></label><label>メモ（任意）<textarea id="editNote" rows="3" maxlength="1000"></textarea></label><p id="recordError" class="form-error" role="alert"></p><button type="submit" class="primary">保存する</button><button type="button" id="deleteRecord" class="danger secondary" hidden>記録を削除</button></form></dialog>
+<dialog id="recordDialog"><form id="recordForm"><div class="dialog-head"><h2 id="recordTitle">記録を編集</h2><button type="button" class="close" data-close="recordDialog" aria-label="閉じる">×</button></div><label>業務区分<select id="editType"><option value="work">作業</option><option value="travel">移動</option><option value="break">休憩</option><option value="other">その他</option><option value="pause">一時停止</option><option value="rc">R&amp;C</option></select></label><label>開始時刻（日本時間）<input id="editStart" type="datetime-local" step="1" required></label><label id="editEndLabel">終了時刻（日本時間）<input id="editEnd" type="datetime-local" step="1"></label><label>案件名・お客様名（任意）<input id="editJob" type="text" maxlength="100" placeholder="例：小林様・ドラレコ取付"></label><label>車種（任意）<input id="editVehicle" type="text" maxlength="80" placeholder="例：ハイエース"></label><label>メモ（任意）<textarea id="editNote" rows="3" maxlength="1000"></textarea></label><p id="recordError" class="form-error" role="alert"></p><button type="submit" class="primary">保存する</button><button type="button" id="deleteRecord" class="danger secondary" hidden>記録を削除</button></form></dialog>
 <dialog id="salesDialog"><form id="salesForm"><div class="dialog-head"><h2>売上を記録</h2><button type="button" class="close" data-close="salesDialog" aria-label="閉じる">×</button></div><label>日付<input id="salesDate" type="date" required></label><label>売上（円）<input id="salesAmount" type="number" min="0" max="999999999" step="1" inputmode="numeric" placeholder="未入力" ></label><p class="small-note">空欄で保存すると、売上の記録を解除します。</p><p id="salesError" class="form-error" role="alert"></p><button type="submit" class="primary">保存する</button></form></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="fatal" role="alert" hidden></div>
-<script src="./model.js"></script><script src="./app.js?v=2"></script>
+<script src="./model.js?v=3"></script><script src="./app.js?v=3"></script>
 </body></html>
