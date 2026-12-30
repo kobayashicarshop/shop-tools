@@ -1,0 +1,26 @@
+{
+  "name": "チェックリスト",
+  "short_name": "チェックリスト",
+  "id": "./",
+  "description": "作業チェック、写真付き作業報告書、テンプレート、JSONバックアップ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f5f5",
+  "theme_color": "#f5f5f5",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
