@@ -10,7 +10,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=3">
+<link rel="stylesheet" href="./style.css?v=4">
 <title>タイムカード | KOBATECH LAB</title>
 </head>
 <body>
@@ -65,7 +65,7 @@
   <div class="section-head page-title"><h2>月別集計</h2><button id="csvExport" class="secondary small">CSV出力</button></div>
   <div class="date-nav"><button id="prevMonth" aria-label="前の月">‹</button><input id="reportMonth" type="month" aria-label="集計する月"><button id="nextMonth" aria-label="次の月">›</button></div>
   <div class="card report-hero"><div><span>コバテックラボ 月間実働時間</span><strong id="monthNet">0時間00分</strong></div><span id="monthDays">0日勤務</span><div class="progress" id="monthProgress"></div><div id="monthCategories" class="category-list"></div></div>
-  <div class="card sales-card month-sales"><div><span>R&amp;C 月間勤務時間</span><strong id="rcMonth">0時間00分</strong></div><div><span>R&amp;C 勤務日数</span><strong id="rcMonthDays">0日</strong></div></div>
+  <div class="card sales-card month-sales"><div><span>R&amp;C 月間勤務時間</span><strong id="rcMonth">0時間00分</strong></div><div><span>R&amp;C 勤務日数</span><strong id="rcMonthDays">0日</strong></div><button id="rcPdfExport" class="secondary rc-pdf-button">R&amp;C勤務表をPDF出力</button></div>
   <div class="card sales-card month-sales"><div><span>月間入力売上</span><strong id="monthSales">未入力</strong></div><div><span>実質時給（売上入力日）</span><strong id="monthRate">—</strong></div><p id="monthSalesCoverage"></p></div>
   <div class="section-head"><h2>日別の実績</h2><small>実働時間</small></div>
   <div id="monthList" class="record-list"></div>
@@ -75,7 +75,7 @@
   <div class="page-title"><h2>設定・データ管理</h2></div>
   <div class="card settings-card"><h3>データのバックアップ</h3><p>記録はこの端末のブラウザ内に保存されます。端末の変更やデータ消去に備えて、定期的にJSONを保存してください。</p><button id="jsonExport" class="primary">JSONを保存する</button><button id="jsonImport" class="secondary">JSONから復元する</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
   <div class="card settings-card"><h3>ホーム画面に追加</h3><p>iPhoneはSafariで開き、共有メニューから「ホーム画面に追加」を選択します。対応ブラウザではインストールも可能です。</p><button id="install" class="secondary" hidden>アプリをインストール</button><p id="offlineStatus" class="small-note">オフラインの準備状況を確認しています。</p></div>
-  <div class="card settings-card"><h3>計測について</h3><p>出勤時は「その他」で計測を開始し、業務の切替で前の業務を終了します。一時停止すると計測が止まり、再開すると元の業務の計測時間を引き継ぎます。一時停止中の時間は勤務・実働時間に含みません。画面を閉じても、開始時刻から計算を続けます。コバテックラボの実働時間は移動・作業・その他の合計で、休憩を除きます。R&amp;Cの出勤・退勤は別計測し、コバテックラボの実働時間・実質時給には含みません。集計は日本時間（JST）です。</p><p>売上は手入力した金額を使用します。時給は経費を引く前の参考値です。</p><p class="small-note">このアプリは個人用です。従業員向け法定勤怠管理やクラウド同期には対応していません。</p><a class="link-btn" href="https://github.com/kobayashicarshop/shop-tools/tree/main/timecard-app">GitHub・ソースコード ›</a></div>
+  <div class="card settings-card"><h3>計測について</h3><p>出勤時は「その他」で計測を開始し、業務の切替で前の業務を終了します。一時停止すると計測が止まり、再開すると元の業務の計測時間を引き継ぎます。一時停止中の時間は勤務・実働時間に含みません。画面を閉じても、開始時刻から計算を続けます。コバテックラボの実働時間は移動・作業・その他の合計で、休憩を除きます。R&amp;Cの出勤・退勤は別計測し、コバテックラボの実働時間・実質時給には含みません。月別集計からR&amp;C勤務表をPDFで保存できます。集計は日本時間（JST）です。</p><p>売上は手入力した金額を使用します。時給は経費を引く前の参考値です。</p><p class="small-note">このアプリは個人用です。従業員向け法定勤怠管理やクラウド同期には対応していません。</p><a class="link-btn" href="https://github.com/kobayashicarshop/shop-tools/tree/main/timecard-app">GitHub・ソースコード ›</a></div>
 </section>
 </main>
 <nav class="bottom-nav" aria-label="メインメニュー">
@@ -88,5 +88,5 @@
 <dialog id="salesDialog"><form id="salesForm"><div class="dialog-head"><h2>売上を記録</h2><button type="button" class="close" data-close="salesDialog" aria-label="閉じる">×</button></div><label>日付<input id="salesDate" type="date" required></label><label>売上（円）<input id="salesAmount" type="number" min="0" max="999999999" step="1" inputmode="numeric" placeholder="未入力" ></label><p class="small-note">空欄で保存すると、売上の記録を解除します。</p><p id="salesError" class="form-error" role="alert"></p><button type="submit" class="primary">保存する</button></form></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="fatal" role="alert" hidden></div>
-<script src="./model.js?v=3"></script><script src="./app.js?v=3"></script>
+<script src="./model.js?v=3"></script><script src="./rc-pdf.js?v=1"></script><script src="./app.js?v=4"></script>
 </body></html>

@@ -114,6 +114,20 @@ document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',
 function download(name,data,type){const blob=new Blob([data],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
 $('jsonExport').addEventListener('click',()=>safe(()=>{state=readStorage();download('timecard_'+today()+'.json',JSON.stringify(state,null,2),'application/json');notify('バックアップを出力しました');}));
 $('csvExport').addEventListener('click',()=>safe(()=>{state=readStorage();const m=$('reportMonth').value;if(!/^\d{4}-\d{2}$/.test(m))throw Error('集計月を選択してください。');download('timecard_'+m+'.csv',M.csv(state,m),'text/csv;charset=utf-8');notify('CSVを出力しました');}));
+$('rcPdfExport').addEventListener('click',async()=>{
+ const button=$('rcPdfExport');if(button.disabled)return;
+ const month=$('reportMonth').value;
+ try{
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('集計月を選択してください。');
+  button.disabled=true;button.textContent='PDFを作成中…';
+  const snapshot=readStorage(),now=Date.now();
+  if(!window.RcPdf)throw Error('アプリを開き直してから再度お試しください。');
+  const pdf=await window.RcPdf.createPdf(snapshot,month,now);
+  download('RC_出勤退勤記録_'+month+'.pdf',pdf,'application/pdf');
+  notify('R&C勤務表のPDFを出力しました');
+ }catch(e){notify(e.message||'PDFを作成できませんでした。');}
+ finally{button.disabled=false;button.textContent='R&C勤務表をPDF出力';}
+});
 $('jsonImport').addEventListener('click',()=>$('importFile').click());
 $('importFile').addEventListener('change',async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{if(f.size>20*1024*1024)throw Error('ファイルが大きすぎます。');const imported=M.validate(JSON.parse(await f.text()));if(!confirm('現在の記録をすべて置き換えます。復元前に必要なバックアップを保存してください。\n\n復元する記録：'+imported.records.length+'件\n売上：'+Object.keys(imported.sales).length+'日分\n\n復元しますか？'))return;commit(()=>imported);notify('バックアップを復元しました');}catch(err){notify('復元できません：'+err.message);}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;show($('install'),true);});$('install').addEventListener('click',async()=>{if(!installPrompt)return;await installPrompt.prompt();installPrompt=null;show($('install'),false);});

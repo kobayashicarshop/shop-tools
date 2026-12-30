@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
 const M=require('./model.js'),html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8'),js=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
 class Element{
  constructor(){this.hidden=false;this.disabled=false;this.style={};this.dataset={};this.attrs={};this.children=[];this.listeners={};this.value='';this.textContent='';this.classList={toggle(){},add(){}};}
- addEventListener(t,fn){this.listeners[t]=fn;} fire(t){this.listeners[t]?.({preventDefault(){},target:this});} click(){this.fire('click');}
+ addEventListener(t,fn){this.listeners[t]=fn;} fire(t){return this.listeners[t]?.({preventDefault(){},target:this});} click(){return this.fire('click');}
  append(...nodes){this.children.push(...nodes);} appendChild(n){this.append(n);} replaceChildren(){this.children=[];} get lastChild(){return this.children.at(-1);}
  setAttribute(k,v){this.attrs[k]=v;} removeAttribute(k){delete this.attrs[k];} showModal(){this.open=true;} close(){this.open=false;} remove(){}
 }
@@ -15,7 +15,7 @@ const document={getElementById:id=>nodes[id],querySelectorAll:q=>sets[q]||[],cre
 let stored=null,tick=null,fakeNow=M.parseDateTime("2026-12-30T23:59:59");
 class TestDate extends Date{static now(){return fakeNow??Date.now();}}
 const window={Timecard:M,addEventListener(){},scrollTo(){}};
-const context={window,document,localStorage:{getItem:()=>stored,setItem:(_,value)=>{stored=value}},navigator:{onLine:true},location:{protocol:'file:',hostname:''},confirm:()=>true,setTimeout:()=>0,clearTimeout(){},setInterval(fn){tick=fn;},Date:TestDate,Math,JSON,Object,console};
+const context={window,document,localStorage:{getItem:()=>stored,setItem:(_,value)=>{stored=value}},navigator:{onLine:true},location:{protocol:'file:',hostname:''},confirm:()=>true,setTimeout:()=>0,clearTimeout(){},setInterval(fn){tick=fn;},Date:TestDate,Math,JSON,Object,console,Blob,URL:{createObjectURL(blob){assert.equal(blob.type,'application/pdf');return 'blob:rc-pdf-test';},revokeObjectURL(){}}};
 vm.runInNewContext(js,context);
 const state=()=>JSON.parse(stored);
 assert.equal(nodes.status.textContent,'退勤中');
@@ -64,3 +64,13 @@ assert.equal(nodes.todayNet.textContent,'0時間03分');
 assert.equal(nodes.rcPausedToday.textContent,'0時間01分');
 sets['[data-view]'].find(b=>b.dataset.view==='report').click();assert.equal(nodes.rcMonth.textContent,'0時間03分');
 console.log('DOM harness passed: pause/resume buttons, frozen timer, separate R&C punch and totals.');
+
+(async()=>{
+ const month=nodes.reportMonth.value,original=stored;let calls=0;
+ window.RcPdf={async createPdf(snapshot,selectedMonth,now){calls++;assert.equal(selectedMonth,month);assert.equal(now,fakeNow);assert.deepEqual(snapshot,JSON.parse(original));return new Blob(['%PDF-1.4\n'],{type:'application/pdf'});}};
+ const pending=nodes.rcPdfExport.click();assert.equal(nodes.rcPdfExport.disabled,true);await nodes.rcPdfExport.click();
+ await pending;
+ assert.equal(calls,1);assert.equal(nodes.rcPdfExport.disabled,false);assert.equal(nodes.rcPdfExport.textContent,'R&C勤務表をPDF出力');
+ assert.equal(document.body.lastChild.download,'RC_出勤退勤記録_'+month+'.pdf');assert.equal(stored,original);
+ console.log('DOM harness passed: R&C selected-month PDF export, click guard and unmodified records.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

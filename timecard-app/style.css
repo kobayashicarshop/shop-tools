@@ -12,3 +12,5 @@ dialog{border:1px solid var(--line);border-radius:20px;width:min(calc(100% - 26p
 .clock-in-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.clock-in-grid .clock-in{min-height:63px;font-size:15px;line-height:1.35}.clock-in-grid .rc-in{background:#dae7ed;color:#254b60}.rc-out{width:100%;min-height:48px}.rc-summary{border-left:4px solid #4b7186}.rc-summary .summary-top strong{color:#254b60}
 
 .clock-in-grid .clock-in{display:grid;justify-items:center;align-content:center;gap:3px;padding:9px 4px}.clock-in-grid .clock-in span{font-size:12px;font-weight:700}.clock-in-grid .clock-in strong{font-size:17px;line-height:1.2}.rc-summary .summary-top .right strong{font-size:16px}
+
+.rc-pdf-button{grid-column:1/-1;color:#31596e;background:#f0f5f7;border-color:#d4dfe5}

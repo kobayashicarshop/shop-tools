@@ -1,6 +1,6 @@
-const CACHE='kobatech-timecard-v4';
+const CACHE='kobatech-timecard-v5';
 const ROOT=new URL('./',self.registration.scope);
-const FILES=['./','./index.html','./style.css?v=3','./model.js?v=3','./app.js?v=3','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const FILES=['./','./index.html','./style.css?v=4','./model.js?v=3','./rc-pdf.js?v=1','./app.js?v=4','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 const urls=new Set(FILES.map(p=>new URL(p,ROOT).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll([...urls].map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith('kobatech-timecard-')&&k!==CACHE)await caches.delete(k);await self.clients.claim();})()));
