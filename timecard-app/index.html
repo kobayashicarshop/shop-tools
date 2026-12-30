@@ -10,7 +10,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=2">
 <title>タイムカード | KOBATECH LAB</title>
 </head>
 <body>
@@ -82,5 +82,5 @@
 <dialog id="salesDialog"><form id="salesForm"><div class="dialog-head"><h2>売上を記録</h2><button type="button" class="close" data-close="salesDialog" aria-label="閉じる">×</button></div><label>日付<input id="salesDate" type="date" required></label><label>売上（円）<input id="salesAmount" type="number" min="0" max="999999999" step="1" inputmode="numeric" placeholder="未入力" ></label><p class="small-note">空欄で保存すると、売上の記録を解除します。</p><p id="salesError" class="form-error" role="alert"></p><button type="submit" class="primary">保存する</button></form></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="fatal" role="alert" hidden></div>
-<script src="./model.js"></script><script src="./app.js"></script>
+<script src="./model.js"></script><script src="./app.js?v=2"></script>
 </body></html>
