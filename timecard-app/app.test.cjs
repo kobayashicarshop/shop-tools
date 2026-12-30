@@ -1,0 +1,32 @@
+/* Dependency-free DOM harness: verifies wiring and storage, not browser layout. */
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const M=require('./model.js'),html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8'),js=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
+class Element{
+ constructor(){this.hidden=false;this.disabled=false;this.style={};this.dataset={};this.attrs={};this.children=[];this.listeners={};this.value='';this.textContent='';this.classList={toggle(){},add(){}};}
+ addEventListener(t,fn){this.listeners[t]=fn;} fire(t){this.listeners[t]?.({preventDefault(){},target:this});} click(){this.fire('click');}
+ append(...nodes){this.children.push(...nodes);} appendChild(n){this.append(n);} replaceChildren(){this.children=[];} get lastChild(){return this.children.at(-1);}
+ setAttribute(k,v){this.attrs[k]=v;} removeAttribute(k){delete this.attrs[k];} showModal(){this.open=true;} close(){this.open=false;} remove(){}
+}
+const nodes=Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(x=>[x[1],new Element()]));
+for(const id of ['editEndLabel','recordDialog','salesDialog'])nodes[id].hidden=false;
+const select=attr=>[...html.matchAll(new RegExp('data-'+attr+'="([^"]+)"','g'))].map(m=>{const b=new Element();b.dataset[attr]=m[1];return b;});
+const sets={'[data-mode]':select('mode'),'[data-view]':select('view'),'[data-close]':select('close')};
+const document={getElementById:id=>nodes[id],querySelectorAll:q=>sets[q]||[],createElement:()=>new Element(),addEventListener(){},body:new Element(),hidden:false};
+let stored=null;
+const window={Timecard:M,addEventListener(){},scrollTo(){}};
+const context={window,document,localStorage:{getItem:()=>stored,setItem:(_,value)=>{stored=value}},navigator:{onLine:true},location:{protocol:'file:',hostname:''},confirm:()=>true,setTimeout:()=>0,clearTimeout(){},setInterval(){},Date,Math,JSON,Object,console};
+vm.runInNewContext(js,context);
+const state=()=>JSON.parse(stored);
+assert.equal(nodes.status.textContent,'退勤中');
+nodes.clockIn.click();assert.equal(M.active(state()).type,'other');
+// Force real elapsed intervals by using already elapsed, valid records in storage.
+let s=state();s.records[0].start-=60000;stored=JSON.stringify(s);
+sets['[data-mode]'].find(b=>b.dataset.mode==='travel').click();assert.equal(M.active(state()).type,'travel');
+nodes.activeDetails.click();nodes.editJob.value='テスト案件';nodes.editVehicle.value='テスト車';nodes.recordForm.fire('submit');assert.equal(M.active(state()).job,'テスト案件');
+s=state();s.records[0].end-=30000;s.records[1].start-=30000;stored=JSON.stringify(s);
+sets['[data-mode]'].find(b=>b.dataset.mode==='work').click();assert.equal(M.active(state()).type,'work');assert.equal(M.active(state()).job,'テスト案件');
+nodes.clockOut.click();assert.equal(M.active(state()),null);
+nodes.todaySalesEdit.click();nodes.salesAmount.value='17000';nodes.salesForm.fire('submit');assert.equal(state().sales[M.dayKey(Date.now())],17000);
+nodes.todayHistory.click();assert.ok(nodes.historyList.children.length>0);
+sets['[data-view]'].find(b=>b.dataset.view==='report').click();assert.equal(nodes.monthSales.textContent,'17,000円');
+console.log('DOM harness passed: UI events, persist, job editing, task switch, clock-out, sales, history, monthly report.');
